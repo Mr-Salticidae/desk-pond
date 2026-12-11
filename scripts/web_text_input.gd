@@ -31,17 +31,31 @@ func _process(delta: float) -> void:
 	if _sync_accum < SYNC_INTERVAL:
 		return
 	_sync_accum = 0.0
+	var root_win := get_tree().root
+	var top_popup: Window = null
+	for c in root_win.find_children("*", "Window", true, false):
+		var cw := c as Window
+		if cw != null and cw.visible:
+			top_popup = cw
 	var payload: Array = []
 	for id in _targets:
 		var le: LineEdit = _targets[id]
 		if le == null or not is_instance_valid(le):
 			continue
-		var entry := {"id": id, "visible": le.is_visible_in_tree()}
-		if entry["visible"]:
-			var r := le.get_global_rect()
+		var vis_now := le.is_visible_in_tree()
+		var w := le.get_window()
+		# 有弹窗打开时，压在下面的主窗口或其他弹窗里的输入框不能再铺透明命中层
+		if vis_now and top_popup != null and w != top_popup:
+			vis_now = false
+		var r := Rect2()
+		if vis_now:
+			r = _clipped_global_rect(le)
+			if r.size.x < 4.0 or r.size.y < 4.0:
+				vis_now = false
+		var entry := {"id": id, "visible": vis_now}
+		if vis_now:
 			# 嵌入式子窗口（弹窗卡片）里的控件坐标相对子窗口视口，需叠加子窗口位置
-			var w := le.get_window()
-			if w != null and w != get_tree().root:
+			if w != null and w != root_win:
 				r.position += Vector2(w.position)
 			entry["x"] = r.position.x
 			entry["y"] = r.position.y
@@ -50,8 +64,21 @@ func _process(delta: float) -> void:
 			entry["ph"] = le.placeholder_text
 			entry["cur"] = le.text
 		payload.append(entry)
-	var vis := get_tree().root.get_visible_rect().size
+	var vis := root_win.get_visible_rect().size
 	JavaScriptBridge.eval("window.__dpSync && window.__dpSync(%s, %d, %d)" % [JSON.stringify(payload), int(vis.x), int(vis.y)], true)
+
+# 按父级 clip_contents（如 ScrollContainer）裁切可视矩形，避免滚出可视区的输入框透明层溢出劫持点击
+func _clipped_global_rect(ctrl: Control) -> Rect2:
+	var r := ctrl.get_global_rect()
+	var p := ctrl.get_parent()
+	while p is Control:
+		var pc := p as Control
+		if pc.clip_contents:
+			r = r.intersection(pc.get_global_rect())
+			if r.size.x <= 0.0 or r.size.y <= 0.0:
+				return Rect2()
+		p = p.get_parent()
+	return r
 
 func _on_js_done(args: Array) -> void:
 	if args.size() < 2 or args[1] == null:
@@ -63,8 +90,11 @@ func _on_js_done(args: Array) -> void:
 	if le == null or not is_instance_valid(le):
 		return
 	var value := String(args[1])
+	var changed := le.text != value
 	le.text = value
 	le.caret_column = value.length()
+	if changed:
+		le.text_changed.emit(value)
 	le.text_submitted.emit(value)
 
 # vw / vh 为 Godot 的可见设计尺寸（canvas_items + expand 时随屏幕长宽比变化；keep 时会居中留边，公式同样成立）。
@@ -74,7 +104,7 @@ const _JS_SETUP := """
 	var backdrop = document.createElement('div');
 	backdrop.style.cssText = 'position:fixed;inset:0;z-index:950;display:none;background:rgba(16,23,26,.45)';
 	var bar = document.createElement('div');
-	bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:1000;display:none;background:#1b262a;padding:10px;box-sizing:border-box;box-shadow:0 2px 12px rgba(0,0,0,.4)';
+	bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:1000;display:none;background:#1b262a;padding:10px;padding-top:calc(10px + env(safe-area-inset-top, 0px));box-sizing:border-box;box-shadow:0 2px 12px rgba(0,0,0,.4)';
 	var inp = document.createElement('input');
 	inp.type = 'text';
 	inp.style.cssText = 'width:calc(100% - 92px);font-size:16px;padding:10px 12px;border:1px solid #56b6c9;border-radius:6px;background:#f6f1e6;color:#1f2a2b;outline:none;box-sizing:border-box;vertical-align:middle';
@@ -101,6 +131,7 @@ const _JS_SETUP := """
 	ok.addEventListener('click', function(){ finish(inp.value); });
 	backdrop.addEventListener('click', function(){ finish(null); });
 	inp.addEventListener('keydown', function(e){
+		if (e.isComposing || e.keyCode === 229) return;
 		if (e.key === 'Enter') finish(inp.value);
 		else if (e.key === 'Escape') finish(null);
 	});

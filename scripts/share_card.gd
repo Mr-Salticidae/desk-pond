@@ -22,6 +22,7 @@ var fish_data: Array = []
 var snap: Dictionary = {}
 var code := ""
 var has_qr := false
+var _qr_code_requested := ""
 var _copy_is_fallback := false
 
 var card_vp: SubViewport
@@ -246,7 +247,10 @@ func _on_name_edited(text: String) -> void:
 func _regen() -> void:
 	var tank_name := EcoShare.clean_name(name_edit.text)
 	snap = make_snapshot.call(tank_name if tank_name != "" else DEFAULT_NAME)
-	code = EcoShare.encode(snap, eco)
+	var new_code := EcoShare.encode(snap, eco)
+	if new_code != code:
+		_clear_qr()
+	code = new_code
 	card_title.text = String(snap.get("name", DEFAULT_NAME))
 	card_summary.text = EcoShare.summary(snap)
 	card_stars.queue_redraw()
@@ -254,6 +258,15 @@ func _regen() -> void:
 	card_tank.update_tank(tank, EcoShare.build_eval(snap, tank), names, snap.get("levels", {}))
 	card_date.text = Time.get_date_string_from_system()
 	_update_hint()
+
+func _clear_qr() -> void:
+	has_qr = false
+	_qr_code_requested = ""
+	if card_qr:
+		card_qr.texture = null
+		card_qr.visible = false
+	if card_qr_bg:
+		card_qr_bg.visible = false
 
 func _update_hint() -> void:
 	if has_qr:
@@ -308,21 +321,31 @@ func _on_save_pressed() -> void:
 	if OS.has_feature("web"):
 		WebShell.save_image(Marshalls.raw_to_base64(png), "desk-pond-tank.png")
 		return
-	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
-	if dir == "":
-		dir = OS.get_user_data_dir()
-	dir = dir.path_join("工位池塘")
-	DirAccess.make_dir_recursive_absolute(dir)
 	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("T", "-")
-	var path := dir.path_join("生态缸-%s.png" % stamp)
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
+	var file_name := "生态缸-%s.png" % stamp
+	var path := _save_png_file(png, file_name)
+	if path == "":
 		say("保存失败：%s" % error_string(FileAccess.get_open_error()), UITheme.DANGER)
 		return
-	f.store_buffer(png)
-	f.close()
 	say("已保存到 %s" % path)
-	OS.shell_show_in_file_manager(path)
+	if not OS.has_feature("android"):
+		OS.shell_show_in_file_manager(path)
+
+func _save_png_file(png: PackedByteArray, file_name: String) -> String:
+	var dirs: Array[String] = []
+	var pic := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	if pic != "":
+		dirs.append(pic.path_join("工位池塘"))
+	dirs.append(OS.get_user_data_dir().path_join("shares"))
+	for dir in dirs:
+		DirAccess.make_dir_recursive_absolute(dir)
+		var path := dir.path_join(file_name)
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(png)
+			f.close()
+			return path
+	return ""
 
 func _on_copy_pressed() -> void:
 	if OS.has_feature("web"):
@@ -359,9 +382,12 @@ func _on_share_result(kind: String, ok: bool, detail: String) -> void:
 
 func _request_qr() -> void:
 	if OS.has_feature("web") and WebShell.can_qr and code != "":
+		_qr_code_requested = code
 		WebShell.request_qr(EcoShare.share_path(code), 240)
 
 func _on_qr(img: Image) -> void:
+	if _qr_code_requested == "" or _qr_code_requested != code:
+		return
 	card_qr.texture = ImageTexture.create_from_image(img)
 	card_qr.visible = true
 	card_qr_bg.visible = true

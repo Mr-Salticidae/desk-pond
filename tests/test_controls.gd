@@ -73,6 +73,18 @@ func _test_stepper() -> void:
 	_check(is_equal_approx(s.value, 9), "锁定时加减、滚轮都不改值")
 	s.editable = true
 	_check(not s.plus_button.disabled and s.field.editable, "解锁后恢复")
+	# 到达下界禁用按钮时，长按定时器必须停止（不再出现幽灵连点）
+	s.set_value_no_signal(2)
+	s.minus_button.button_down.emit()
+	_check(is_equal_approx(s.value, 1) and s.minus_button.disabled and s._repeat.is_stopped(), "到达下界禁用按钮时停止 repeat 定时器")
+	# 聚焦输入框时点 +，文本框同步更新，失焦不会弹回旧值
+	s.set_value_no_signal(5)
+	s.field.grab_focus()
+	s.plus_button.button_down.emit()
+	s.plus_button.button_up.emit()
+	_check(is_equal_approx(s.value, 6) and s.field.text == "6", "聚焦时点 + 同步更新输入框文本")
+	s.field.release_focus()
+	_check(is_equal_approx(s.value, 6) and s.field.text == "6 分钟", "失焦后保留新值不被旧文本覆写")
 	# 一体：减号、数值、加号都在同一块底里（同一个父容器），不再有悬在框外的箭头
 	_check(s.minus_button.get_parent() == s.field.get_parent() and s.field.get_parent() == s.plus_button.get_parent(), "− 数值 + 在同一行容器里")
 	s.queue_free()

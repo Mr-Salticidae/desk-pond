@@ -476,21 +476,33 @@ func evaluate(ctx: Dictionary) -> Dictionary:
 	var clean := 100.0 if demand <= 0.0 else clampf(clean_supply / demand * 100.0, 0.0, 100.0)
 	var balance := 0.5 + 0.5 * minf(oxygen, clean) / 100.0
 
-	# 访客条件用「未计访客」的星级判断，避免循环依赖
-	var base_score := int(round((beauty + life) * balance))
-	var probe := {
-		"placed_counts": placed_counts, "plants": plants,
-		"stars": stars_for(base_score), "tank_level": tank_level(),
-	}
+	# 访客条件与展示星级保持同一口径：用已到达访客做单调不动点收敛（只增不减，必停），
+	# 既避免循环依赖，又保证界面显示 4/5 星时对应星级访客一定处于可到达状态
+	var arrived: Dictionary = state["visitors_arrived"]
+	var base_life := life
 	var ready: Array = []
 	var present: Array = []
-	var arrived: Dictionary = state["visitors_arrived"]
-	for v in visitors:
-		if _visitor_needs_met(v, probe):
-			ready.append(String(v["id"]))
-			if bool(arrived.get(String(v["id"]), false)):
-				present.append(String(v["id"]))
-	life += 6.0 * present.size()
+	var probe := {
+		"placed_counts": placed_counts, "plants": plants,
+		"stars": 0, "tank_level": tank_level(),
+	}
+	for _pass in range(visitors.size() + 1):
+		var pass_score := int(round((beauty + base_life + 6.0 * present.size()) * balance))
+		probe["stars"] = stars_for(pass_score)
+		var next_ready: Array = []
+		var next_present: Array = []
+		for v in visitors:
+			if _visitor_needs_met(v, probe):
+				var vid := String(v["id"])
+				next_ready.append(vid)
+				if bool(arrived.get(vid, false)):
+					next_present.append(vid)
+		var changed := next_present.size() != present.size()
+		ready = next_ready
+		present = next_present
+		if not changed:
+			break
+	life = base_life + 6.0 * present.size()
 
 	var score := int(round((beauty + life) * balance))
 	var stars := stars_for(score)

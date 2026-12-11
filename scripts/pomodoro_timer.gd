@@ -20,9 +20,9 @@ const INTRO_FOCUS_SECONDS = 60
 
 var state := "idle"
 var paused_from_state := "idle"
-# Web 上页面切后台会被浏览器整体冻结，逐秒递减会丢时间；
-# 记录截止时间戳，每次 tick 按真实时钟重算剩余秒数。桌面端保持原逻辑不变。
-var _wall_clock := OS.has_feature("web")
+# Web / Android 切后台或锁屏会被系统整体冻结，逐秒递减会丢时间；
+# 记录截止/起始时间戳，每次 tick 及操作前按真实时钟重算。桌面端保持原逻辑不变。
+var _wall_clock := OS.has_feature("web") or OS.has_feature("android")
 var _deadline_unix := 0.0
 var _start_unix := 0.0
 var focus_seconds := 25 * 60
@@ -94,6 +94,8 @@ func _begin_focus(duration_seconds: int) -> void:
 func finish_count_up() -> void:
 	if not count_up or _focus_state() != "focusing":
 		return
+	if state == "focusing":
+		_sync_wall_clock()
 	countdown_timer.stop()
 	if elapsed_seconds < COUNT_UP_MIN_SECONDS:
 		reset_timer()
@@ -119,9 +121,11 @@ func display_seconds() -> int:
 
 func pause_or_resume() -> void:
 	if state == "focusing" or state == "break":
+		_sync_wall_clock()
 		paused_from_state = state
 		countdown_timer.stop()
 		_apply_state("paused")
+		_update_time_label()
 	elif state == "paused":
 		_arm_clock()
 		_apply_state(paused_from_state)
@@ -180,6 +184,20 @@ func _arm_clock() -> void:
 	var now := Time.get_unix_time_from_system()
 	_deadline_unix = now + seconds_left
 	_start_unix = now - elapsed_seconds
+
+# 切后台返回瞬间点「收竿」「暂停」或切回前台时，立即按真实时钟同步一次
+func _sync_wall_clock() -> void:
+	if not _wall_clock or (state != "focusing" and state != "break"):
+		return
+	if _counting_up():
+		elapsed_seconds = mini(maxi(0, int(Time.get_unix_time_from_system() - _start_unix)), COUNT_UP_CAP_SECONDS)
+	else:
+		seconds_left = maxi(0, int(ceil(_deadline_unix - Time.get_unix_time_from_system())))
+
+func _notification(what: int) -> void:
+	if (what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED) and _wall_clock:
+		if state == "focusing" or state == "break":
+			_on_timeout()
 
 # 暂停时按暂停前的状态算：专注中暂停的仍属于专注
 func _focus_state() -> String:

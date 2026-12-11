@@ -127,7 +127,7 @@ func _test_settings_roundtrip() -> void:
 	_check(t2.count_up and t2.mode_switch.selected == 1, "按存档恢复正计时")
 	t2.free()
 
-# Web 切后台会冻结 tick：按真实时钟补算已走的秒数
+# Web / Android 切后台会冻结 tick：按真实时钟补算已走的秒数，且收竿/暂停前立即同步
 func _test_count_up_wall_clock() -> void:
 	var t := _timer({"count_up": true})
 	t._wall_clock = true
@@ -136,3 +136,21 @@ func _test_count_up_wall_clock() -> void:
 	_tick(t, 1)
 	_check(t.display_seconds() == 100, "Web 按真实时钟补算正计时")
 	t.free()
+
+	# 切后台返回瞬间未等 tick 就点暂停：应保留后台时长
+	var t2 := _timer({"count_up": true})
+	t2._wall_clock = true
+	t2.start_focus()
+	t2._start_unix -= 180.0
+	t2.pause_or_resume()
+	_check(t2.state == "paused" and t2.display_seconds() == 180, "墙钟暂停前同步后台时长")
+	t2.free()
+
+	# 切后台返回瞬间未等 tick 就点收竿：不应误判为不满 1 分钟空竿
+	var t3 := _timer({"count_up": true})
+	t3._wall_clock = true
+	t3.start_focus()
+	t3._start_unix -= 120.0
+	t3.finish_count_up()
+	_check(completed == 1 and t3.last_focus_seconds == 120, "墙钟直接收竿按真实时长结算")
+	t3.free()

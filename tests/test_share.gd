@@ -91,6 +91,8 @@ func _test_extract_from_link_and_text() -> void:
 	var link := "%s?%s=%s" % [EcoShare.SHARE_WEB_URL, EcoShare.PARAM, code]
 	_check(EcoShare.SHARE_WEB_URL.begins_with("https://"), "share landing url configured")
 	_check(EcoShare.extract_code(link) == code, "code from desktop share link")
+	_check(EcoShare.extract_code("来逛逛我的生态缸「my_tank=1」（3 星）\n" + link) == code, "name containing tank= does not hijack url param")
+	_check(EcoShare.extract_code("来逛逛我的生态缸（3 星 · 5 条鱼）\n粘贴这段分享码：\n" + code) == code, "bare code after digits in share text")
 
 func _test_rejects_garbage() -> void:
 	var eco := _tank()

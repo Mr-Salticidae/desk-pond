@@ -172,19 +172,39 @@ static func decode(text: String, eco: EcoTank) -> Dictionary:
 		return {}
 	return snap
 
-# 从一段文字里找出分享码：优先认 tank= 参数，否则整段当分享码
+# 从一段文字里找出分享码：优先认 URL 里的 ?tank= / &tank= 参数，其次找末尾 tank=，
+# 否则从所有合法字符段里选最长的一段（避开分享文案里的星级数字等短串）
 static func extract_code(text: String) -> String:
 	var t := text.strip_edges()
-	var at := t.find(PARAM + "=")
-	if at >= 0:
-		t = t.substr(at + PARAM.length() + 1)
-	var out := ""
-	for ch in t:
-		if (ch >= "A" and ch <= "Z") or (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") or ch == "-" or ch == "_":
-			out += ch
-		elif out != "":
+	var at := -1
+	for sep in ["?" + PARAM + "=", "&" + PARAM + "=", PARAM + "="]:
+		var pos := t.rfind(sep)
+		if pos >= 0:
+			at = pos + sep.length()
 			break
-	return out
+	if at >= 0:
+		var out := ""
+		for ch in t.substr(at):
+			if _is_code_char(ch):
+				out += ch
+			else:
+				break
+		return out
+	var best := ""
+	var cur := ""
+	for ch in t:
+		if _is_code_char(ch):
+			cur += ch
+		else:
+			if cur.length() > best.length():
+				best = cur
+			cur = ""
+	if cur.length() > best.length():
+		best = cur
+	return best
+
+static func _is_code_char(ch: String) -> bool:
+	return (ch >= "A" and ch <= "Z") or (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") or ch == "-" or ch == "_"
 
 static func share_path(code: String) -> String:
 	return "index.html?%s=%s" % [PARAM, code]

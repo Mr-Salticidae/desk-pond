@@ -105,6 +105,7 @@ const WEB_DESIGN_SIZE := Vector2i(400, 720)
 const WEB_WIDE_LAYOUT := 600.0
 
 var bottom_box: BoxContainer
+var _vk_height := 0.0
 
 func _ready() -> void:
 	# 商店标题与包体解析名统一用中文；config/name 保持 "Desk Pond" 不动，
@@ -115,10 +116,14 @@ func _ready() -> void:
 		get_window().content_scale_size = WEB_DESIGN_SIZE
 		# 全面屏：按设计宽度铺满任意长宽比，多出来的高度留给场景（缸更高），不再上下留黑边
 		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
-		if not OS.has_feature("web"):
+		if not OS.has_feature("web") and not OS.has_feature("android"):
 			get_window().size = _debug_web_size()
 	else:
 		get_window().min_size = Vector2i(640, 520)
+	if OS.has_feature("android"):
+		get_tree().set_auto_accept_quit(false)
+	else:
+		set_process(false)
 	if OS.get_cmdline_user_args().has("--font-debug"):
 		print("FONT_DEBUG\n" + UITheme.font_debug_report())
 	save_manager = SaveManagerScript.new()
@@ -131,12 +136,12 @@ func _ready() -> void:
 	_apply_window_settings()
 	_restore_window_size()
 	_start_day_watch()
-	# 上次在小窗里关掉的，这次直接是小窗
-	if not is_web and bool(save_data["settings"]["mini"].get("on", false)):
-		call_deferred("_enter_mini", true)
 	# 从朋友的分享链接进来：先带他逛朋友的缸，玩法说明等回到自己池塘再弹
 	var incoming := WebShell.take_incoming_code()
 	var friend := EcoShare.decode(incoming, eco) if incoming != "" else {}
+	# 上次在小窗里关掉的，这次直接是小窗；但首次引导或带分享链接进来时先留在完整窗口，避免 300×84 小窗被模态窗锁死
+	if not is_web and bool(save_data["settings"]["mini"].get("on", false)) and friend.is_empty() and bool(save_data.get("seen_intro", false)):
+		call_deferred("_enter_mini", true)
 	if not friend.is_empty():
 		_intro_pending = true
 		call_deferred("_open_visit", friend)
@@ -152,6 +157,8 @@ func _maybe_show_intro() -> void:
 	call_deferred("_open_welcome_card")
 
 func _open_welcome_card() -> void:
+	if in_mini:
+		_exit_mini()
 	var card := UICard.new()
 	card.configure("工位池塘", Vector2i(368, 240))
 	card.exclusive = true
@@ -193,11 +200,51 @@ func _open_welcome_card() -> void:
 	card.popup_centered()
 	try_focus.grab_focus()
 
+func _process(_delta: float) -> void:
+	if not OS.has_feature("android"):
+		return
+	var raw_h := float(DisplayServer.virtual_keyboard_get_height())
+	var h := 0.0
+	if raw_h > 0.0:
+		var win_h := float(DisplayServer.window_get_size().y)
+		var vp_h := get_viewport().get_visible_rect().size.y
+		h = raw_h * (vp_h / win_h) if win_h > 0.0 else raw_h
+	if not is_equal_approx(h, _vk_height):
+		_vk_height = h
+		_apply_web_layout()
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_now()
-	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		if OS.has_feature("android"):
+			get_tree().quit()
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		_save_now()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
 		_check_day_rollover()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_android_back()
+
+func _handle_android_back() -> void:
+	# 按层级逐层返回：先关弹窗，再退逛缸/布置/全屏，最后才落盘退出
+	var closed_any := false
+	for c in find_children("*", "Window", true, false):
+		if c.visible:
+			c.hide()
+			closed_any = true
+	if closed_any:
+		return
+	if visit_layer and visit_layer.visible:
+		_close_visit(false)
+		return
+	if aquarium_view and aquarium_view.edit_mode:
+		aquarium_view.set_edit_mode(false)
+		return
+	if full_view:
+		_set_full_view(false)
+		return
+	_save_now()
+	get_tree().quit()
 
 # ================= 跨天 =================
 
@@ -210,15 +257,42 @@ func _start_day_watch() -> void:
 	add_child(timer)
 	timer.start()
 
-func _check_day_rollover() -> void:
+func _check_day_rollover(preserve_done_id: String = "") -> void:
 	if save_manager == null or task_panel == null:
 		return
 	if String(save_data.get("date", "")) == _today():
 		return
 	# 以面板里的实时任务为准再换天：结转未完成的、清掉已完成的
-	save_data["tasks"] = task_panel.get_tasks()
+	var live_tasks := task_panel.get_tasks()
+	var preserved: Dictionary = {}
+	if preserve_done_id != "":
+		for i in range(live_tasks.size()):
+			var t: Dictionary = live_tasks[i]
+			if String(t.get("id", "")) == preserve_done_id and bool(t.get("done", false)):
+				preserved = {
+					"completed_at": t.get("completed_at", null),
+					"rewarded": bool(t.get("rewarded", false)),
+				}
+				t["done"] = false
+				live_tasks[i] = t
+				break
+	save_data["tasks"] = live_tasks
 	save_manager.check_new_day(save_data)
-	task_panel.setup(save_data.get("tasks", []), 0, save_manager)
+	var today_done := 0
+	if not preserved.is_empty():
+		var carried: Array = save_data.get("tasks", [])
+		for i in range(carried.size()):
+			var t: Dictionary = carried[i]
+			if String(t.get("id", "")) == preserve_done_id:
+				t["done"] = true
+				t["completed_at"] = preserved["completed_at"]
+				t["rewarded"] = preserved["rewarded"]
+				carried[i] = t
+				today_done = 1
+				break
+		save_data["tasks"] = carried
+		save_data["tasks_completed"] = today_done
+	task_panel.setup(save_data.get("tasks", []), today_done, save_manager)
 	_update_stats()
 	_refresh_aquarium()
 	_save_now()
@@ -479,10 +553,11 @@ func _setup_modules() -> void:
 	daily_log.bind(save_data["daily"], since)
 
 	# 生态缸绑定存档里的 eco 字典（按引用修改）；老玩家第一次打开时把过去的努力折成贝壳
+	# 注意：migrate_legacy 的历史补偿与开缸礼不计入当天 DailyLog，之后再绑定 on_earn
 	eco = EcoTank.new()
 	eco.bind(save_data["eco"], fishing_manager.get_fish_data())
-	eco.on_earn = func(amount: int): daily_log.add_shells(_today(), amount)
 	_eco_back_pay = eco.migrate_legacy(save_data, _eco_ctx())
+	eco.on_earn = func(amount: int): daily_log.add_shells(_today(), amount)
 	eco.grant_gifts(_eco_ctx())
 	eco.accrue_pearls(_today())
 
@@ -556,8 +631,8 @@ func _on_focus_completed() -> void:
 	Audio.play_chime()
 	get_tree().create_timer(0.28).timeout.connect(Audio.play_catch, CONNECT_ONE_SHOT)
 	_request_attention()
-	_render_collection()
 	_refresh_aquarium()
+	_render_collection()
 	_save_now()
 
 # 休息结束：以前是静默回到待机，窗口被挡住时根本不知道该回来了
@@ -582,7 +657,8 @@ func _record_first_caught(fish_id: String) -> void:
 		first[fish_id] = save_manager.current_datetime().substr(0, 10)
 		save_data["first_caught"] = first
 
-func _on_task_completed(_task: Dictionary) -> void:
+func _on_task_completed(task: Dictionary) -> void:
+	_check_day_rollover(String(task.get("id", "")))
 	Audio.play_task_done()
 	tree_manager.add_growth_point(1)
 	save_data["tree_growth_points"] = tree_manager.growth_points
@@ -594,6 +670,9 @@ func _on_task_completed(_task: Dictionary) -> void:
 	_save_now()
 
 func _on_tasks_changed(tasks: Array) -> void:
+	if String(save_data.get("date", "")) != _today():
+		_check_day_rollover()
+		return
 	save_data["tasks"] = tasks
 	save_data["tasks_completed"] = task_panel.get_tasks_completed_today()
 	_save_now()
@@ -868,9 +947,9 @@ func _enter_mini(at_startup := false) -> void:
 		mini["full_pos"] = [win.position.x, win.position.y]
 	in_mini = true
 	_close_cards()
-	# 正在逛朋友的缸：那层会盖住小窗，先退出来
+	# 正在逛朋友的缸：那层会盖住小窗，先退出来（进小窗期间不要补弹新手引导）
 	if visit_layer and visit_layer.visible:
-		_close_visit(false)
+		_close_visit(false, false)
 	root_box.visible = false
 	for h in _resize_handles:
 		h.visible = false
@@ -912,6 +991,9 @@ func _exit_mini() -> void:
 	_save_now()
 	if not _pending_rewards.is_empty():
 		call_deferred("_show_pending_rewards")
+	elif _intro_pending:
+		_intro_pending = false
+		_maybe_show_intro()
 
 # 小窗位置：上次拖到哪就回哪（还在桌面内的话）；第一次进小窗贴到当前屏幕可用区域的右下角（避开任务栏）
 func _mini_position() -> Vector2i:
@@ -1131,9 +1213,19 @@ func _on_update_response(result: int, code: int, _headers: PackedStringArray, bo
 	_update_http = null
 	if result != HTTPRequest.RESULT_SUCCESS:
 		return
+	if code == 404:
+		save_data["update"]["last_check"] = _today()
+		save_data["update"]["latest"] = {}
+		_save_now()
+		_refresh_update_badge()
+		return
+	if code != 200:
+		return
+	var latest := UpdateCheck.parse_latest(body.get_string_from_utf8())
+	if latest.is_empty():
+		return
 	save_data["update"]["last_check"] = _today()
-	var latest := UpdateCheck.parse_latest(body.get_string_from_utf8()) if code == 200 else {}
-	if not latest.is_empty() and UpdateCheck.is_newer(String(latest["version"]), UpdateCheck.current_version()):
+	if UpdateCheck.is_newer(String(latest["version"]), UpdateCheck.current_version()):
 		save_data["update"]["latest"] = latest
 	else:
 		save_data["update"]["latest"] = {}
@@ -1646,6 +1738,11 @@ func _on_tank_edit_mode_changed(on: bool) -> void:
 	_sync_aqua_subtab()
 
 func _goto_aquarium(mode: String) -> void:
+	if visit_layer and visit_layer.visible:
+		visit_layer.visible = false
+		if root_box and not in_mini:
+			root_box.visible = true
+		_intro_pending = false
 	aquarium_submode = mode
 	if current_room == "aquarium":
 		_set_aqua_submode(mode)
@@ -1773,7 +1870,7 @@ func _apply_web_layout() -> void:
 	if root_box:
 		root_box.offset_left = float(inset["left"])
 		root_box.offset_right = -float(inset["right"])
-		root_box.offset_bottom = -float(inset["bottom"])
+		root_box.offset_bottom = -maxf(float(inset["bottom"]), _vk_height)
 	if top_bar_panel:
 		var bar := UITheme.chrome_bar_style()
 		bar.content_margin_left = 6
@@ -1883,20 +1980,26 @@ func _build_visit_layer() -> void:
 	frow.add_child(build)
 
 func _open_visit(friend: Dictionary) -> void:
+	if in_mini:
+		_exit_mini()
 	var tank := EcoShare.build_tank(friend, fishing_manager.get_fish_data())
 	visit_view.set_presentation(true, true, "「%s」" % EcoShare.display_name(friend))
 	visit_view.update_tank(tank, EcoShare.build_eval(friend, tank), _eco_names(), friend.get("levels", {}))
 	visit_sub.text = "%d 星 · %s" % [int(friend.get("stars", 0)), EcoShare.summary(friend)]
 	visit_layer.visible = true
+	if root_box:
+		root_box.visible = false
 	if is_web:
 		_apply_web_layout()
 
 # build = 「我也去搭一只」：直接带去自己的水族馆（第一次会弹生态缸引导，玩法说明留到下次）
-func _close_visit(build: bool) -> void:
+func _close_visit(build: bool, allow_intro := true) -> void:
 	visit_layer.visible = false
+	if root_box and not in_mini:
+		root_box.visible = true
 	if build:
 		_intro_pending = false
 		_goto_aquarium("tank")
-	elif _intro_pending:
+	elif allow_intro and _intro_pending:
 		_intro_pending = false
 		_maybe_show_intro()

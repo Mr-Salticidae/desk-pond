@@ -76,6 +76,11 @@ func _test_badge() -> void:
 	main._on_update_response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), '{"version": "98.0.0"}'.to_utf8_buffer())
 	_check(String(main.save_data["update"]["latest"].get("version", "")) == "98.0.0" and main.update_dot.visible, "查到新版：记下并亮小点")
 	_check(String(main.save_data["update"]["last_check"]) == main._today(), "记下今天查过，今天不再查")
+	main.save_data["update"]["last_check"] = ""
+	main._update_http = HTTPRequest.new()
+	main.add_child(main._update_http)
+	main._on_update_response(HTTPRequest.RESULT_SUCCESS, 502, PackedStringArray(), PackedByteArray())
+	_check(String(main.save_data["update"]["last_check"]) == "" and String(main.save_data["update"]["latest"].get("version", "")) == "98.0.0", "服务端 502：保留已有新版提示且不记检查日期")
 	main._update_http = HTTPRequest.new()
 	main.add_child(main._update_http)
 	main._on_update_response(HTTPRequest.RESULT_SUCCESS, 404, PackedStringArray(), PackedByteArray())

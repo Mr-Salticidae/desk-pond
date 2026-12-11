@@ -70,13 +70,20 @@ func _make_button(text: String, dir: int) -> Button:
 	b.button_down.connect(func():
 		_step_by(dir)
 		_repeat_dir = dir
-		_repeat.start(REPEAT_DELAY)
+		if not b.disabled:
+			_repeat.start(REPEAT_DELAY)
 	)
 	b.button_up.connect(func(): _repeat.stop())
 	return b
 
 func _on_repeat() -> void:
+	if not editable or (_repeat_dir < 0 and minus_button.disabled) or (_repeat_dir > 0 and plus_button.disabled):
+		_repeat.stop()
+		return
 	_step_by(_repeat_dir)
+	if (_repeat_dir < 0 and minus_button.disabled) or (_repeat_dir > 0 and plus_button.disabled):
+		_repeat.stop()
+		return
 	_repeat.start(REPEAT_RATE)
 
 func _gui_input(event: InputEvent) -> void:
@@ -90,8 +97,13 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 func _step_by(dir: int) -> void:
-	if editable:
-		_set_value(value + dir * step, true)
+	if not editable:
+		return
+	_set_value(value + dir * step, true)
+	# 聚焦输入框时点 ± 或滚轮：同步更新文本框，避免失焦时 _commit_text() 用旧文本覆写回旧值
+	if field and field.has_focus():
+		field.text = _num(value)
+		field.caret_column = field.text.length()
 
 func set_value_no_signal(v: float) -> void:
 	_set_value(v, false)
@@ -120,6 +132,9 @@ func _refresh_text() -> void:
 	if minus_button:
 		minus_button.disabled = not editable or value <= min_value
 		plus_button.disabled = not editable or value >= max_value
+		if _repeat and not _repeat.is_stopped():
+			if not editable or (_repeat_dir < 0 and minus_button.disabled) or (_repeat_dir > 0 and plus_button.disabled):
+				_repeat.stop()
 
 func _apply_editable() -> void:
 	if field == null:
