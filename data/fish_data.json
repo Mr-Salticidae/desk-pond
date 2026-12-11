@@ -141,5 +141,45 @@
       "trait": "lucky",
       "trait_desc": "神迹：生机 +10"
     }
+  },
+  {
+    "id": "nap_sunfish",
+    "name": "午休太阳鱼",
+    "rarity": "uncommon",
+    "description": "吃完午饭就浮在暖水里打盹，谁叫都不醒。",
+    "weight": 10,
+    "eco": {
+      "bioload": 1,
+      "trait_desc": "午休节能：耗氧很少"
+    }
+  },
+  {
+    "id": "scope_sunfish",
+    "name": "需求翻车鱼",
+    "rarity": "rare",
+    "description": "体型大得吓人，但其实胆子很小，稍微改个方向就容易翻肚皮。",
+    "weight": 3,
+    "eco": {
+      "bioload": 3,
+      "trait": "likes",
+      "likes": [
+        "driftwood",
+        "stone_stack",
+        "rock"
+      ],
+      "trait_desc": "怕改方向：有沉木 / 石头遮挡时美观 +5"
+    }
+  },
+  {
+    "id": "bonus_guppy",
+    "name": "带薪锦鲤苗",
+    "rarity": "rare",
+    "description": "尾巴像飘着一串小火花，听说摸到它的人这个月不会被临时加会。",
+    "weight": 2,
+    "eco": {
+      "bioload": 1,
+      "trait": "lucky_small",
+      "trait_desc": "小福星：生机 +5"
+    }
   }
 ]

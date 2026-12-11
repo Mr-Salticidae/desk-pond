@@ -30,6 +30,15 @@ var toast_label: Label
 var frame := 0.0
 var flash := 0.0
 var rested := false
+var rod_color := Color(0.66, 0.51, 0.33)
+var bobber_color := Color(0.85, 0.36, 0.26)
+var rod_glow := false
+
+func set_rod_style(r_color: Color, b_color: Color, glow: bool) -> void:
+	rod_color = r_color
+	bobber_color = b_color
+	rod_glow = glow
+	queue_redraw()
 var anim_timer: Timer
 var _toast_left := 0.0
 
@@ -246,10 +255,14 @@ func _draw() -> void:
 	var focusing := pomodoro != null and pomodoro.state == "focusing"
 	if focusing:
 		var rod_end := Vector2(58, sky_h - 8 + sin(phase * 4.0) * 3.0)
-		draw_line(p + Vector2(12, -8), rod_end, Color(0.22, 0.17, 0.12), 2.0)
-		draw_line(rod_end, rod_end + Vector2(0, 22), Color(0.12, 0.18, 0.19, 0.55), 1.0)
+		draw_line(p + Vector2(12, -8), rod_end, rod_color, 2.0)
+		var bobber := rod_end + Vector2(0, 22)
+		draw_line(rod_end, bobber, Color(0.12, 0.18, 0.19, 0.55), 1.0)
+		if rod_glow:
+			_px(bobber - Vector2(4, 3), Vector2(8, 6), Color(bobber_color, 0.30))
+		_px(bobber - Vector2(2, 1), Vector2(4, 3), bobber_color)
 	else:
-		draw_line(p + Vector2(12, -8), p + Vector2(40, -20), Color(0.22, 0.17, 0.12), 2.0)
+		draw_line(p + Vector2(12, -8), p + Vector2(40, -20), rod_color, 2.0)
 	# 钓到鱼：水面闪一下
 	if flash > 0.0:
 		var c := Color(1.0, 0.95, 0.46, flash)

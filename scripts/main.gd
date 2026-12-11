@@ -20,11 +20,13 @@ var pixel_world: PixelWorld
 var pomodoro_panel: PomodoroTimer
 var task_panel: TaskManager
 var reward_popup: RewardPopup
-var stats_label: Label
+var ledger_button: Button
 var always_on_top_button: Button
 var mute_button: Button
 var catalog_view: Control
 var collection_list: VBoxContainer
+var catalog_tab_bar: SegmentedControl
+var catalog_section := "fish"
 var help_window: Window
 var help_button: Button
 var update_dot: Panel
@@ -49,6 +51,11 @@ var eco: EcoTank
 var daily_log: DailyLog
 var eco_eval: Dictionary = {}
 var _eco_back_pay := 0
+var tackle: TackleManager
+var tackle_box: TackleBox
+var tackle_chip_panel: PanelContainer
+var tackle_chip_icon: TackleIcon
+var tackle_chip_button: Button
 var shells_button: Button
 var shop: TankShop
 var eco_report: EcoReport
@@ -323,7 +330,7 @@ func _build_ui() -> void:
 
 	var top_bar := HBoxContainer.new()
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_bar.add_theme_constant_override("separation", 2 if is_web else 6)
+	top_bar.add_theme_constant_override("separation", 2 if is_web else 4)
 	top_bar_panel.add_child(top_bar)
 
 	var room_group := ButtonGroup.new()
@@ -331,26 +338,29 @@ func _build_ui() -> void:
 	_make_room_tab("森林", "forest", room_group, top_bar)
 	_make_room_tab("水族馆", "aquarium", room_group, top_bar)
 
+	# 中间保留纯粹的呼吸留白（也是桌面端拖动窗口的手柄区），不再堆叠统计文字导致挤压省略号
 	var spacer := Control.new()
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# 桌面端由 stats_label 充当弹性间隔；Web 上统计隐藏，才需要这个占位
-	spacer.visible = is_web
 	top_bar.add_child(spacer)
 
-	stats_label = Label.new()
-	# PASS 而不是 IGNORE：被压缩成省略号时悬停能看到完整数字；按下拖动照样冒泡给顶栏移动窗口
-	stats_label.mouse_filter = Control.MOUSE_FILTER_PASS
-	stats_label.add_theme_font_size_override("font_size", 13)
-	stats_label.add_theme_color_override("font_color", Color(0.878, 0.902, 0.855, 0.66))
-	# 统计文字同时是顶栏的弹性区：空间不足时先压缩它，
-	# 绝不把右侧的最小化 / 关闭按钮挤出窗口
-	stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	stats_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	# 竖屏顶栏放不下统计文字，数字都能在「档案」里看到
-	stats_label.visible = not is_web
-	top_bar.add_child(stats_label)
+	# 背包放在顶栏：不遮挡池塘树冠，且任意房间都能随时换竿、挂饵、看收藏
+	tackle_chip_panel = PanelContainer.new()
+	tackle_chip_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	top_bar.add_child(tackle_chip_panel)
+	var chip_row := HBoxContainer.new()
+	chip_row.add_theme_constant_override("separation", 2)
+	tackle_chip_panel.add_child(chip_row)
+	tackle_chip_icon = TackleIcon.make("bag", "bag", Vector2(16, 16), false)
+	tackle_chip_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chip_row.add_child(tackle_chip_icon)
+	tackle_chip_button = Button.new()
+	tackle_chip_button.text = "背包"
+	tackle_chip_button.focus_mode = Control.FOCUS_NONE
+	tackle_chip_button.tooltip_text = "打开工位背包：换钓竿、挂鱼饵、看池底收藏品"
+	UITheme.style_chrome(tackle_chip_button, false, true)
+	tackle_chip_button.pressed.connect(_open_tackle_box)
+	chip_row.add_child(tackle_chip_button)
 
 	shells_button = Button.new()
 	shells_button.icon = _shell_texture()
@@ -360,7 +370,7 @@ func _build_ui() -> void:
 	shells_button.pressed.connect(_open_shop)
 	top_bar.add_child(shells_button)
 
-	var ledger_button := Button.new()
+	ledger_button = Button.new()
 	ledger_button.text = "档案"
 	ledger_button.focus_mode = Control.FOCUS_NONE
 	ledger_button.tooltip_text = "查看成长档案与生态缸"
@@ -372,7 +382,7 @@ func _build_ui() -> void:
 	help_button.text = "?"
 	help_button.focus_mode = Control.FOCUS_NONE
 	help_button.tooltip_text = "查看玩法说明"
-	UITheme.style_chrome(help_button, false, is_web)
+	UITheme.style_chrome(help_button, false, true)
 	help_button.pressed.connect(_open_help_window)
 	top_bar.add_child(help_button)
 	# 有新版本时「?」右上角亮一个小点
@@ -394,7 +404,7 @@ func _build_ui() -> void:
 	mute_button.toggle_mode = true
 	mute_button.focus_mode = Control.FOCUS_NONE
 	mute_button.tooltip_text = "开关声音"
-	UITheme.style_chrome(mute_button, false, is_web)
+	UITheme.style_chrome(mute_button, false, true)
 	var start_muted := bool(save_data["settings"].get("muted", false))
 	mute_button.set_pressed_no_signal(start_muted)
 	_update_mute_icon(start_muted)
@@ -403,7 +413,6 @@ func _build_ui() -> void:
 
 	# 小窗 / 置顶 / 最小化 / 关闭都是桌面窗口概念，Web 里没有意义
 	if not is_web:
-		# 图标而不是文字：顶栏宽度预算很紧，多两个字就会把统计文字挤成省略号
 		var mini_button := Button.new()
 		mini_button.icon = _mini_icon_texture()
 		mini_button.focus_mode = Control.FOCUS_NONE
@@ -416,7 +425,7 @@ func _build_ui() -> void:
 		always_on_top_button.toggle_mode = true
 		always_on_top_button.focus_mode = Control.FOCUS_NONE
 		always_on_top_button.tooltip_text = "窗口置顶"
-		UITheme.style_chrome(always_on_top_button)
+		UITheme.style_chrome(always_on_top_button, false, true)
 		var start_pinned := bool(save_data["settings"].get("always_on_top", false))
 		always_on_top_button.set_pressed_no_signal(start_pinned)
 		_update_pin_icon(start_pinned)
@@ -427,7 +436,7 @@ func _build_ui() -> void:
 		minimize_button.text = "—"
 		minimize_button.focus_mode = Control.FOCUS_NONE
 		minimize_button.tooltip_text = "最小化"
-		UITheme.style_chrome(minimize_button)
+		UITheme.style_chrome(minimize_button, false, true)
 		minimize_button.pressed.connect(_on_minimize_pressed)
 		top_bar.add_child(minimize_button)
 
@@ -435,7 +444,7 @@ func _build_ui() -> void:
 		close_button.text = "×"
 		close_button.focus_mode = Control.FOCUS_NONE
 		close_button.tooltip_text = "关闭"
-		UITheme.style_chrome(close_button, true)
+		UITheme.style_chrome(close_button, true, true)
 		close_button.pressed.connect(_on_close_pressed)
 		top_bar.add_child(close_button)
 
@@ -555,6 +564,10 @@ func _setup_modules() -> void:
 	daily_log = DailyLog.new()
 	daily_log.bind(save_data["daily"], since)
 
+	# 钓具、鱼饵与收藏品绑定存档里的 tackle 字典
+	tackle = TackleManager.new()
+	tackle.bind(save_data["tackle"])
+
 	# 生态缸绑定存档里的 eco 字典（按引用修改）；老玩家第一次打开时把过去的努力折成贝壳
 	# 注意：migrate_legacy 的历史补偿与开缸礼不计入当天 DailyLog，之后再绑定 on_earn
 	eco = EcoTank.new()
@@ -562,7 +575,8 @@ func _setup_modules() -> void:
 	_eco_back_pay = eco.migrate_legacy(save_data, _eco_ctx())
 	eco.on_earn = func(amount: int): daily_log.add_shells(_today(), amount)
 	eco.grant_gifts(_eco_ctx())
-	eco.accrue_pearls(_today())
+	eco.accrue_pearls(_today(), int(tackle.eco_bonuses().get("pearl_cap", 0)))
+	_sync_tackle_visuals()
 
 	pomodoro_panel.setup(save_data.get("settings", {}))
 	task_panel.setup(save_data.get("tasks", []), int(save_data.get("tasks_completed", 0)), save_manager)
@@ -601,26 +615,59 @@ func _on_focus_completed() -> void:
 	_check_day_rollover()
 	save_data["pomodoro_completed"] = int(save_data.get("pomodoro_completed", 0)) + 1
 	save_data["total_focus_sessions"] = int(save_data.get("total_focus_sessions", 0)) + 1
+	var is_night := DayCycle.night >= 0.25
 	var fish := fishing_manager.roll_reward({
-		"total_sessions": int(save_data["total_focus_sessions"])
+		"total_sessions": int(save_data["total_focus_sessions"]),
+		"rarity_mult": tackle.rarity_multipliers(is_night) if tackle else {}
 	})
 	save_data["fish_count"] = fishing_manager.get_fish_count()
 	_record_first_caught(String(fish.get("id", "")))
-	daily_log.add_focus(_today(), pomodoro_panel.last_focus_seconds / 60, String(fish.get("id", "")))
+	var focus_mins := pomodoro_panel.last_focus_seconds / 60
+	daily_log.add_focus(_today(), focus_mins, String(fish.get("id", "")))
 
 	# 生态缸：按专注分钟给贝壳；达成里程碑送装饰；条件满足的访客趁这次专注游进来
 	var extras: Array = []
-	var shells := eco.focus_reward(pomodoro_panel.last_focus_seconds / 60)
-	if shells > 0:
-		extras.append("+%d 贝壳" % shells)
+	var shells := eco.focus_reward(focus_mins)
+	var tres := tackle.resolve_focus(focus_mins, is_night, _today(), _tackle_ctx()) if tackle else {}
+	var bonus_shells := int(tres.get("extra_shells", 0))
+	if bonus_shells > 0:
+		eco.earn(bonus_shells)
+	var total_shells := shells + bonus_shells
+	if total_shells > 0:
+		extras.append("+%d 贝壳" % total_shells)
 	else:
 		extras.append("专注满 5 分钟才会有贝壳哦")
+	var extra_tree := int(tres.get("extra_tree_growth", 0))
+	if extra_tree > 0:
+		tree_manager.add_growth_point(extra_tree)
+		save_data["tree_growth_points"] = tree_manager.growth_points
+		save_data["tree_stage"] = tree_manager.pond_tree_stage()
+		extras.append("冰美式咖啡渣生效：小树成长 +%d" % extra_tree)
+	var salvage: Dictionary = tres.get("salvage", {})
+	if not salvage.is_empty():
+		var sitem: Dictionary = salvage["item"]
+		if bool(salvage.get("is_new", false)):
+			var bdesc := String(sitem.get("bonus_desc", ""))
+			extras.append("捞到池底收藏「%s」%s" % [String(sitem.get("name", "")), "（%s）" % bdesc if bdesc != "" else ""])
+		else:
+			var dup := int(salvage.get("dup_shells", 0))
+			if dup > 0:
+				eco.earn(dup)
+			extras.append("又捞到「%s」，折成 +%d 贝壳" % [String(sitem.get("name", "")), dup])
+	for m in tres.get("milestones", []):
+		extras.append("获得纪念收藏「%s」" % String((m as Dictionary).get("name", "")))
+	if bool(tres.get("bait_exhausted", false)) and String(tres.get("bait_used", "")) != "":
+		extras.append("「%s」已用完，已自动切回无饵" % String(tres["bait_used"]))
 	var ctx := _eco_ctx()
 	for gift in eco.grant_gifts(ctx):
 		extras.append("里程碑赠礼：%s，已经摆进缸里" % String(gift.get("name", "")))
 	for v in eco.arrive_visitors(eco.evaluate(ctx), _today()):
 		extras.append("%s游进了你的缸！谢礼 +%d 贝壳" % [String(v.get("name", "")), int(v.get("gift", 0))])
-	eco.accrue_pearls(_today())
+	if tackle:
+		for m in tackle.grant_milestones(_tackle_ctx(), _today()):
+			extras.append("获得纪念收藏「%s」" % String((m as Dictionary).get("name", "")))
+	eco.accrue_pearls(_today(), int(tackle.eco_bonuses().get("pearl_cap", 0)) if tackle else 0)
+	_sync_tackle_visuals()
 
 	pixel_world.play_focus_feedback()
 	var first_catch := int(save_data["total_focus_sessions"]) == 1
@@ -638,6 +685,8 @@ func _on_focus_completed() -> void:
 	_render_collection()
 	if shop and shop.visible:
 		shop.refresh(_eco_ctx())
+	if tackle_box and tackle_box.visible:
+		tackle_box.refresh(_tackle_ctx())
 	_save_now()
 
 # 休息结束：以前是静默回到待机，窗口被挡住时根本不知道该回来了
@@ -1098,14 +1147,29 @@ func _build_catalog_view() -> void:
 	margin.add_theme_constant_override("margin_bottom", 14)
 	panel.add_child(margin)
 
+	var cat_col := VBoxContainer.new()
+	cat_col.add_theme_constant_override("separation", 8)
+	cat_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cat_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_child(cat_col)
+
+	catalog_tab_bar = SegmentedControl.new()
+	catalog_tab_bar.setup(["鱼类", "访客", "收藏"])
+	catalog_tab_bar.changed.connect(func(i: int):
+		var keys := ["fish", "visitors", "collectibles"]
+		catalog_section = keys[clampi(i, 0, keys.size() - 1)]
+		_render_collection()
+	)
+	cat_col.add_child(catalog_tab_bar)
+
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	margin.add_child(scroll)
+	cat_col.add_child(scroll)
 
 	collection_list = VBoxContainer.new()
-	collection_list.add_theme_constant_override("separation", 4)
+	collection_list.add_theme_constant_override("separation", 6)
 	collection_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(collection_list)
 
@@ -1439,6 +1503,12 @@ func _render_collection() -> void:
 	for v in eco.visitors:
 		if eco.visitor_seen(String(v["id"])):
 			seen += 1
+	if catalog_section == "visitors":
+		_render_visitor_catalog(seen)
+		return
+	if catalog_section == "collectibles":
+		_render_collectible_catalog()
+		return
 	collection_list.add_child(_catalog_header("鱼  %d / %d 种" % [caught, fishing_manager.get_fish_data().size()], "同一种鱼钓得越多等级越高，缸里的它也越大"))
 
 	for fish in fishing_manager.get_fish_data():
@@ -1522,7 +1592,7 @@ func _render_collection() -> void:
 		)
 		row.add_child(stock)
 
-	collection_list.add_child(HSeparator.new())
+func _render_visitor_catalog(seen: int) -> void:
 	collection_list.add_child(_catalog_header("访客  %d / %d 位" % [seen, eco.visitors.size()], "布置出它们喜欢的缸，完成专注时就会有客人游进来"))
 	var present: Array = eco_eval.get("visitors_present", [])
 	for v in eco.visitors:
@@ -1558,6 +1628,52 @@ func _render_collection() -> void:
 			first_visit.add_theme_font_size_override("font_size", 11)
 			first_visit.add_theme_color_override("font_color", UITheme.INK_FAINT)
 			col.add_child(first_visit)
+
+func _render_collectible_catalog() -> void:
+	if tackle == null:
+		return
+	collection_list.add_child(_catalog_header(
+		"收藏品  %d / %d 件" % [tackle.collected_total(), tackle.collectibles.size()],
+		"专注钓鱼时有几率从池底捞起旧物，达成特定里程碑也会获赠纪念品"
+	))
+	for item in tackle.collectibles:
+		var cid := String(item["id"])
+		var got := tackle.has_collectible(cid)
+		var crow := HBoxContainer.new()
+		crow.add_theme_constant_override("separation", 10)
+		collection_list.add_child(crow)
+		var cicon := TackleIcon.make("collectible", cid, Vector2(36, 36), not got)
+		cicon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		crow.add_child(cicon)
+		var ccol := VBoxContainer.new()
+		ccol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ccol.add_theme_constant_override("separation", 2)
+		crow.add_child(ccol)
+		var cname := Label.new()
+		cname.text = "%s%s" % [String(item["name"]), " ×%d" % tackle.collectible_count(cid) if tackle.collectible_count(cid) > 1 else ""] if got else "？？？"
+		cname.add_theme_color_override("font_color", UITheme.INK if got else UITheme.INK_FAINT)
+		ccol.add_child(cname)
+		var cdesc := Label.new()
+		cdesc.text = String(item.get("desc", "")) if got else "线索：" + String(item.get("hint", ""))
+		cdesc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cdesc.add_theme_font_size_override("font_size", 12)
+		cdesc.add_theme_color_override("font_color", UITheme.INK_SOFT if got else UITheme.INK_FAINT)
+		ccol.add_child(cdesc)
+		if got:
+			var bits: Array = []
+			var bdesc := String(item.get("bonus_desc", ""))
+			if bdesc != "":
+				bits.append("被动：%s" % bdesc)
+			var fd := tackle.collectible_first_date(cid)
+			if fd != "":
+				bits.append("首次获得 " + fd)
+			if not bits.is_empty():
+				var cmeta := Label.new()
+				cmeta.text = " · ".join(bits)
+				cmeta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				cmeta.add_theme_font_size_override("font_size", 11)
+				cmeta.add_theme_color_override("font_color", UITheme.POND if bdesc != "" else UITheme.INK_FAINT)
+				ccol.add_child(cmeta)
 
 func _catalog_header(title: String, note: String) -> Control:
 	var box := VBoxContainer.new()
@@ -1601,17 +1717,16 @@ func _apply_theme() -> void:
 	theme = UITheme.make_theme()
 
 func _update_stats() -> void:
-	if stats_label == null:
+	if ledger_button == null:
 		return
 	var fish_total := 0
 	for value in fishing_manager.get_fish_count().values():
 		fish_total += int(value)
-	stats_label.text = "番茄 %d  任务 %d  鱼 %d" % [
+	ledger_button.tooltip_text = "成长档案 · 今天：番茄 %d · 任务 %d · 鱼 %d" % [
 		int(save_data.get("pomodoro_completed", 0)),
 		int(save_data.get("tasks_completed", 0)),
 		fish_total
 	]
-	stats_label.tooltip_text = "今天：%s（拖动这里可以移动窗口）" % stats_label.text
 
 func _save_now() -> void:
 	if save_manager == null:
@@ -1637,7 +1752,41 @@ func _eco_ctx() -> Dictionary:
 		"fish_counts": fishing_manager.get_fish_count(),
 		"total_sessions": int(save_data.get("total_focus_sessions", 0)),
 		"mature_trees": tree_manager.mature_count(),
+		"collectible_bonuses": tackle.eco_bonuses() if tackle else {},
 	}
+
+func _tackle_ctx() -> Dictionary:
+	return {
+		"total_sessions": int(save_data.get("total_focus_sessions", 0)),
+		"best_stars": int(eco.state.get("best_stars", 0)) if eco else 0,
+		"trees": tree_manager.mature_count(),
+		"visitors_seen": (eco.state.get("visitors_first", {}) as Dictionary).size() if eco else 0,
+	}
+
+func _open_tackle_box() -> void:
+	if tackle == null or eco == null or tackle_box == null:
+		return
+	tackle_box.open_box(tackle, eco, _tackle_ctx())
+
+func _on_tackle_changed() -> void:
+	_sync_tackle_visuals()
+	_flash_shells()
+	_refresh_aquarium()
+	if shop and shop.visible:
+		shop.refresh(_eco_ctx())
+	_save_now()
+
+func _sync_tackle_visuals() -> void:
+	if tackle == null:
+		return
+	if tackle_chip_button:
+		var bid := tackle.equipped_bait_id()
+		tackle_chip_button.text = "背包 · ×%d" % tackle.bait_count(bid) if bid != "" else "背包"
+		tackle_chip_button.tooltip_text = "当前：%s（点击打开工位背包）" % tackle.summary_chip_text()
+	if pixel_world:
+		pixel_world.set_rod_style(tackle.rod_color(), tackle.bobber_color(), tackle.rod_glows())
+	if mini_bar:
+		mini_bar.set_rod_style(tackle.rod_color(), tackle.bobber_color(), tackle.rod_glows())
 
 func _eco_names() -> Dictionary:
 	var out := {}
@@ -1735,6 +1884,9 @@ func _build_eco_windows() -> void:
 		if not share_card.visible:
 			_save_now()
 	)
+	tackle_box = TackleBox.new()
+	add_child(tackle_box)
+	tackle_box.changed.connect(_on_tackle_changed)
 
 func _open_shop() -> void:
 	if eco == null:

@@ -471,6 +471,16 @@ func evaluate(ctx: Dictionary) -> Dictionary:
 						break
 			"lucky":
 				life += 10.0
+			"lucky_small":
+				life += 5.0
+
+	# 收藏品永久被动加成（防窥膜、回形针小船、静音机械轴、风铃、盆栽、荣誉证书）
+	var cbonus: Dictionary = ctx.get("collectible_bonuses", {})
+	if not cbonus.is_empty():
+		oxygen_supply += float(cbonus.get("oxygen", 0.0))
+		clean_supply += float(cbonus.get("clean", 0.0))
+		beauty += float(cbonus.get("beauty", 0.0))
+		life += float(cbonus.get("life", 0.0))
 
 	var oxygen := 100.0 if demand <= 0.0 else clampf(oxygen_supply / demand * 100.0, 0.0, 100.0)
 	var clean := 100.0 if demand <= 0.0 else clampf(clean_supply / demand * 100.0, 0.0, 100.0)
@@ -621,13 +631,13 @@ func visitor_seen(id: String) -> bool:
 
 # ---------- 珍珠（生态红利）----------
 
-# 每个打开应用的新一天，缸按上次星级产出珍珠；没领的会一直等着（有上限）。
-func accrue_pearls(today: String) -> void:
+# 每个打开应用的新一天，缸按上次星级产出珍珠；没领的会一直等着（有上限，收藏品可提升上限）。
+func accrue_pearls(today: String, extra_cap := 0) -> void:
 	var last := String(state.get("pearl_date", ""))
 	if last == today:
 		return
 	if last != "":
-		state["pearls"] = mini(int(state.get("pearls", 0)) + int(state.get("last_stars", 0)), PEARL_PENDING_CAP)
+		state["pearls"] = mini(int(state.get("pearls", 0)) + int(state.get("last_stars", 0)), PEARL_PENDING_CAP + maxi(extra_cap, 0))
 	state["pearl_date"] = today
 
 func pearls() -> int:

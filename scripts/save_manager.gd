@@ -31,6 +31,7 @@ func get_default_save() -> Dictionary:
 		"first_caught": {},
 		# 生态缸（贝壳 / 摆件 / 访客……），结构见 EcoTank.default_state
 		"eco": EcoTank.default_state(),
+		"tackle": TackleManager.default_state(),
 		"tree_growth_points": 0,
 		"tree_stage": 0,
 		# 每日记录（只增不减），结构见 DailyLog；daily_since = 开始记录的那天，之前的日子没有数据

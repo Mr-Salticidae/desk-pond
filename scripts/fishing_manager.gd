@@ -39,7 +39,7 @@ func roll_reward(stats: Dictionary) -> Dictionary:
 		if _milestone_met(unlock, stats):
 			add_fish(fish_id)
 			return fish
-	return roll_fish()
+	return roll_fish(stats.get("rarity_mult", {}))
 
 func _milestone_met(unlock: Dictionary, stats: Dictionary) -> bool:
 	match String(unlock.get("type", "")):
@@ -55,17 +55,23 @@ func _total_catches() -> int:
 		total += int(value)
 	return total
 
-func roll_fish() -> Dictionary:
+func roll_fish(rarity_mult: Dictionary = {}) -> Dictionary:
 	if fish_data.is_empty():
 		return {}
-	var total_weight := 0
+	var total_weight := 0.0
+	var weights: Array[float] = []
 	for fish in fish_data:
-		total_weight += int(fish.get("weight", 0))
-	var roll := rng.randi_range(1, max(total_weight, 1))
-	var cursor := 0
-	for fish in fish_data:
-		cursor += int(fish.get("weight", 0))
-		if roll <= cursor:
+		var base := float(fish.get("weight", 0))
+		var mult := float(rarity_mult.get(String(fish.get("rarity", "common")), 1.0)) if base > 0.0 else 0.0
+		var w := base * maxf(mult, 0.0)
+		weights.append(w)
+		total_weight += w
+	var roll := rng.randf() * maxf(total_weight, 1.0)
+	var cursor := 0.0
+	for i in range(fish_data.size()):
+		cursor += weights[i]
+		if weights[i] > 0.0 and roll <= cursor:
+			var fish: Dictionary = fish_data[i]
 			add_fish(String(fish.get("id", "")))
 			return fish
 	# 兜底（所有权重为 0 时才会走到）：同样要计数，保持弹窗与图鉴一致

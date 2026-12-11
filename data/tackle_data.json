@@ -1,0 +1,212 @@
+{
+  "rods": [
+    {
+      "id": "bamboo",
+      "name": "竹节摸鱼竿",
+      "price": 0,
+      "color": "#a88254",
+      "bobber": "#d95b43",
+      "glow": false,
+      "effect": "均衡无偏科",
+      "desc": "入职第一天领的标配，不抢风头，但足够趁手。"
+    },
+    {
+      "id": "blue_light",
+      "name": "蓝光护眼竿",
+      "price": 80,
+      "unlock": { "type": "sessions", "value": 5 },
+      "color": "#58a6c9",
+      "bobber": "#f0b44c",
+      "glow": false,
+      "rarity_mult": { "uncommon": 1.4, "rare": 1.8 },
+      "effect": "少见鱼 ×1.4 · 稀有鱼 ×1.8",
+      "desc": "据说能过滤无意义的会议，让少见与稀有鱼更容易上钩。"
+    },
+    {
+      "id": "deep_work",
+      "name": "深度专注竿",
+      "price": 160,
+      "unlock": { "type": "stars", "value": 2 },
+      "color": "#3d4652",
+      "bobber": "#63d471",
+      "glow": true,
+      "long_focus_shells": 2,
+      "long_focus_minutes": 25,
+      "effect": "单次专注满 25 分钟额外 +2 贝壳",
+      "desc": "把通知全静音后的手艺活，越沉得下心，收获越厚实。"
+    },
+    {
+      "id": "night_shift",
+      "name": "夜班荧光竿",
+      "price": 200,
+      "unlock": { "type": "trees", "value": 3 },
+      "color": "#4f5d95",
+      "bobber": "#9cf2ff",
+      "glow": true,
+      "night_rare_mult": 1.6,
+      "night_salvage_bonus": 0.10,
+      "effect": "黄昏 / 夜晚稀有鱼 ×1.6，打捞率 +10%",
+      "desc": "夜色越深越顺手，浮漂亮着一点屏幕似的微光。"
+    },
+    {
+      "id": "salvage",
+      "name": "需求打捞竿",
+      "price": 320,
+      "unlock": { "type": "stars", "value": 3 },
+      "color": "#8c5a3c",
+      "bobber": "#e8c468",
+      "glow": false,
+      "salvage_mult": 2.0,
+      "effect": "池底收藏品打捞率翻倍",
+      "desc": "装了黄铜卷线轮，专捞沉在群聊最底下的好东西。"
+    }
+  ],
+
+  "baits": [
+    {
+      "id": "paid_worm",
+      "name": "带薪红虫",
+      "price": 8,
+      "extra_shells": 1,
+      "effect": "本次专注完成额外 +1 贝壳",
+      "desc": "最朴素的打工续命粮，稳稳多攒一枚贝壳。"
+    },
+    {
+      "id": "report_shrimp",
+      "name": "周报冻干虾",
+      "price": 15,
+      "rarity_mult": { "uncommon": 2.0 },
+      "effect": "本次少见鱼权重 ×2.0",
+      "desc": "把琐事晒干压成一颗小饵，专引泥鳅、金鱼与周报河豚。"
+    },
+    {
+      "id": "midnight_krill",
+      "name": "深夜磷虾",
+      "price": 22,
+      "rarity_mult": { "rare": 2.5 },
+      "effect": "本次稀有鱼权重 ×2.5",
+      "desc": "在水里泛着微蓝的光，加班鳗鱼和漂流瓶最吃这一套。"
+    },
+    {
+      "id": "paperclip_magnet",
+      "name": "回形针磁铁",
+      "price": 20,
+      "guarantee_salvage": true,
+      "effect": "本次专注必捞到 1 件池底收藏品",
+      "desc": "从笔筒顺手借来的强磁铁，下水准能吸上点旧物。"
+    },
+    {
+      "id": "iced_americano",
+      "name": "冰美式咖啡渣",
+      "price": 12,
+      "extra_tree_growth": 1,
+      "effect": "本次专注完成额外给小树 +1 成长",
+      "desc": "早八人的精神肥料，少写一条待办也能帮森林长叶。"
+    }
+  ],
+
+  "collectibles": [
+    {
+      "id": "esc_keycap",
+      "name": "失踪的 Esc 键帽",
+      "source": "salvage",
+      "hint": "专注钓鱼时有几率从池底捞起。",
+      "desc": "每次想逃离一场冗长会议时，它都比你先一步跳进池塘。"
+    },
+    {
+      "id": "sticky_note",
+      "name": "泡水的便利贴",
+      "source": "salvage",
+      "hint": "专注钓鱼时有几率从池底捞起。",
+      "desc": "上面那行「急！今天下班前」已经晕成了一片温柔的淡黄。"
+    },
+    {
+      "id": "badge_lanyard",
+      "name": "旧工牌挂绳",
+      "source": "salvage",
+      "hint": "专注钓鱼时有几率从池底捞起。",
+      "desc": "卡套早就空了，只剩一条磨软的挂绳，水草缠着它当秋千。"
+    },
+    {
+      "id": "cold_latte",
+      "name": "冷掉的半杯拿铁",
+      "source": "salvage",
+      "hint": "专注钓鱼时有几率从池底捞起。",
+      "desc": "早会前冲好的，等想起来喝时，已经和池水一个温度。"
+    },
+    {
+      "id": "privacy_glass",
+      "name": "防窥膜碎片",
+      "source": "salvage",
+      "bonus": { "beauty": 2 },
+      "bonus_desc": "生态缸美观 +2",
+      "hint": "专注钓鱼时有几率从池底捞起。",
+      "desc": "斜着看是一片黑，正着看能照见池塘里的云。"
+    },
+    {
+      "id": "clip_boat",
+      "name": "回形针小船",
+      "source": "salvage",
+      "bonus": { "life": 3 },
+      "bonus_desc": "生态缸生机 +3",
+      "hint": "专注钓鱼时有几率从池底捞起。",
+      "desc": "摸鱼时随手折的银色小船，居然真的在池底漂了很久。"
+    },
+    {
+      "id": "payday_hourglass",
+      "name": "带薪沙漏",
+      "source": "salvage",
+      "bonus": { "pearl_cap": 3 },
+      "bonus_desc": "珍珠待领上限 +3",
+      "hint": "专注钓鱼时有几率从池底捞起。",
+      "desc": "倒过来一次刚好够喘口气。放在缸边，珍珠存得更宽裕。"
+    },
+    {
+      "id": "silent_switch",
+      "name": "静音机械轴",
+      "source": "salvage",
+      "bonus": { "clean": 2 },
+      "bonus_desc": "生态缸水质 +2",
+      "hint": "专注钓鱼时有几率从池底捞起。",
+      "desc": "按下去没有声音，只有一点点回弹——像你把情绪调成了静音。"
+    },
+    {
+      "id": "ontime_ticket",
+      "name": "准点下班车票",
+      "source": "milestone",
+      "unlock": { "type": "sessions", "value": 15 },
+      "hint": "累计完成 15 次专注后获得。",
+      "desc": "印着 18:00 的旧车票，背面写着：今天已经做得很好了。"
+    },
+    {
+      "id": "visitor_chime",
+      "name": "访客的贝壳风铃",
+      "source": "milestone",
+      "unlock": { "type": "visitors", "value": 3 },
+      "bonus": { "beauty": 4 },
+      "bonus_desc": "生态缸美观 +4",
+      "hint": "累计有 3 位不同访客来过你的缸后获赠。",
+      "desc": "缸里的客人们凑齐贝壳串成的，风吹过时像在给你鼓掌。"
+    },
+    {
+      "id": "desk_bonsai",
+      "name": "工位迷你盆栽",
+      "source": "milestone",
+      "unlock": { "type": "trees", "value": 5 },
+      "bonus": { "oxygen": 3 },
+      "bonus_desc": "生态缸氧气 +3",
+      "hint": "在森林里种出 5 棵成树后获得。",
+      "desc": "从池塘后的树林里迁来一株小树，提醒你偶尔抬头看看远处。"
+    },
+    {
+      "id": "slacking_diploma",
+      "name": "摸鱼荣誉证书",
+      "source": "milestone",
+      "unlock": { "type": "stars", "value": 5 },
+      "bonus": { "life": 5 },
+      "bonus_desc": "生态缸生机 +5",
+      "hint": "生态缸达到 5 星后获赠。",
+      "desc": "盖着小鱼印章的烫金证书：工作重要，但好好活着更重要。"
+    }
+  ]
+}

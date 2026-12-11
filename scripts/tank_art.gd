@@ -51,6 +51,9 @@ const FISH_COLORS := {
 	"overtime_eel": [Color(0.34, 0.30, 0.42), Color(0.24, 0.22, 0.30)],
 	"annual_koi": [Color(0.97, 0.55, 0.30), Color(0.95, 0.95, 0.95)],
 	"slacking_legend": [Color(0.95, 0.80, 0.30), Color(0.80, 0.62, 0.18)],
+	"nap_sunfish": [Color(0.98, 0.78, 0.32), Color(0.92, 0.54, 0.24)],
+	"scope_sunfish": [Color(0.54, 0.66, 0.76), Color(0.38, 0.50, 0.62)],
+	"bonus_guppy": [Color(0.96, 0.44, 0.42), Color(0.98, 0.84, 0.36)],
 }
 
 const PLANT := Color(0.24, 0.55, 0.33)
