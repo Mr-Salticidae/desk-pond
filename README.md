@@ -1,6 +1,6 @@
 # Desk Pond
 
-[![最新版本](https://img.shields.io/badge/%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC-v0.7.1-c9824a)](https://github.com/Mr-Salticidae/desk-pond/releases/latest)
+[![最新版本](https://img.shields.io/badge/%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC-v0.8.0-c9824a)](https://github.com/Mr-Salticidae/desk-pond/releases/latest)
 
 一个 2D 像素桌面陪伴小游戏：你专注，它钓鱼；你完成计划，它长树；攒下的贝壳，拿去搭一只属于你的生态缸。
 
@@ -42,6 +42,8 @@
 - **到点提醒**：专注结束、休息结束时窗口不在前台，任务栏按钮会闪一下（macOS 是 Dock 图标跳动）；休息结束也会轻轻响一声。
 - **昼夜**：池塘、森林和水族馆跟着本地时间换天色（清晨 / 白天 / 黄昏 / 夜晚），夜里有星星、亮着的显示器和萤火虫。只改画面，不锁内容；玩法说明底部可以改成「一直白天」。
 - **新版本提示**（桌面版）：启动时从 tiaozhuxiansheng.com 读一个版本号文件，有新版就在「?」上亮个小点。不上传任何数据、不自动下载，可在玩法说明底部关掉。
+- **工位背包（v0.8）**：5 根打工人风味钓竿（竹节摸鱼竿 / 蓝光护眼竿 / 深度专注竿 / 夜班荧光竿 / 需求打捞竿）、5 款消耗型鱼饵与 12 件池底/里程碑收藏品（部分带生态缸永久被动祝福）；钓竿造型与挂钩鱼饵实时画在池塘画面中。
+- **自然池塘与彩蛋（v0.8）**：有机岸线池塘配荷叶荷花、鹅卵石与香蒲芦苇；点击工位宽屏显示器触发 5 种随机打工小动画，点击右侧小树惊醒小松鼠探头观望。
 - 轻量环境水声与事件音效，顶栏「声 / 静」一键开关。
 - 本地保存每日任务、番茄数、鱼类收藏、树成长、每日记录、计时方式、声音、窗口置顶、窗口大小、小窗位置与昼夜设置。
 
@@ -70,6 +72,8 @@
 & 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe' --headless --path 'C:\工位池塘' --script tests/test_mini.gd
 & 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe' --headless --path 'C:\工位池塘' --script tests/test_day_cycle.gd
 & 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe' --headless --path 'C:\工位池塘' --script tests/test_update.gd
+# v0.8：工位背包（钓竿 / 鱼饵 / 收藏品 / 新鱼）
+& 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe' --headless --path 'C:\工位池塘' --script tests/test_tackle.gd
 # 苹果式控件：步进器、分段控件（替代 SpinBox 和小开关）
 & 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe' --headless --path 'C:\工位池塘' --script tests/test_controls.gd
 # 网页 / 手机版像素字体的缺字检查（字体里没有的字会画成方框）
