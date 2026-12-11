@@ -1784,7 +1784,7 @@ func _sync_tackle_visuals() -> void:
 		tackle_chip_button.text = "背包 · ×%d" % tackle.bait_count(bid) if bid != "" else "背包"
 		tackle_chip_button.tooltip_text = "当前：%s（点击打开工位背包）" % tackle.summary_chip_text()
 	if pixel_world:
-		pixel_world.set_rod_style(tackle.rod_color(), tackle.bobber_color(), tackle.rod_glows())
+		pixel_world.set_rod_style(tackle.rod_color(), tackle.bobber_color(), tackle.rod_glows(), tackle.equipped_rod_id(), tackle.equipped_bait_id())
 	if mini_bar:
 		mini_bar.set_rod_style(tackle.rod_color(), tackle.bobber_color(), tackle.rod_glows())
 

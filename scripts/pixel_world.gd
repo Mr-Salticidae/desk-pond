@@ -39,6 +39,8 @@ var anim_timer: Timer
 var _shade := Color(0, 0, 0, 0)   # 本帧的夜色遮罩，_draw 里取自 DayCycle
 var _status_ink := STATUS_INK
 var _in_break := false
+var rod_id := "bamboo"
+var bait_id := ""
 var rod_color := Color(0.66, 0.51, 0.33)
 var bobber_color := Color(0.85, 0.36, 0.26)
 var rod_glow := false
@@ -56,10 +58,12 @@ var _last_screen_egg := ""
 var squirrel_left := 0.0
 var _egg_rng := RandomNumberGenerator.new()
 
-func set_rod_style(r_color: Color, b_color: Color, glow: bool) -> void:
+func set_rod_style(r_color: Color, b_color: Color, glow: bool, r_id := "bamboo", b_id := "") -> void:
 	rod_color = r_color
 	bobber_color = b_color
 	rod_glow = glow
+	rod_id = r_id
+	bait_id = b_id
 	queue_redraw()
 
 func trigger_monitor_egg() -> void:
@@ -207,8 +211,9 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), DayCycle.sky)
 	if night > 0.05:
 		_draw_night_sky(w, h, night)
-	draw_rect(Rect2(Vector2(0, h * 0.62), Vector2(w, h * 0.38)), Color(0.42, 0.66, 0.43))
-	draw_rect(Rect2(Vector2(0, h * 0.72), Vector2(w, h * 0.28)), Color(0.33, 0.55, 0.36))
+	draw_rect(Rect2(Vector2(0, h * 0.56), Vector2(w, h * 0.44)), Color(0.42, 0.66, 0.43))
+	draw_rect(Rect2(Vector2(0, h * 0.68), Vector2(w, h * 0.32)), Color(0.35, 0.58, 0.37))
+	draw_rect(Rect2(Vector2(0, h * 0.80), Vector2(w, h * 0.20)), Color(0.30, 0.51, 0.34))
 	_draw_clouds(w)
 	_draw_pond(w, h)
 	_draw_desk(w, h)
@@ -352,31 +357,125 @@ func _draw_clouds(w: float) -> void:
 		_pixel_rect(Vector2(x, pos.y), csize, CLOUD_COLOR)
 		_pixel_rect(Vector2(x - span, pos.y), csize, CLOUD_COLOR)
 
+# 逐行像素阶梯画自然有机椭圆（带轻微波浪起伏），彻底告别硬直边长方形鱼缸感
+func _draw_organic_oval(center: Vector2, rx: float, ry: float, color: Color, step_y := 2.0, wobble := 0.0) -> void:
+	if rx <= 1.0 or ry <= 1.0:
+		return
+	var y := -ry
+	while y <= ry:
+		var ny := y / ry
+		var span := sqrt(maxf(0.0, 1.0 - ny * ny))
+		var left_wob := sin(ny * 4.2 + 0.6) * wobble
+		var right_wob := cos(ny * 3.7 - 0.4) * wobble
+		var x0 := center.x - rx * span + left_wob
+		var x1 := center.x + rx * span + right_wob
+		if x1 > x0 + 1.0:
+			_pixel_rect(Vector2(x0, center.y + y), Vector2(x1 - x0, step_y + 0.5), color)
+		y += step_y
+
 func _draw_pond(w: float, h: float) -> void:
 	var pond := _get_pond_rect()
+	var center := pond.get_center()
+	var rx := pond.size.x * 0.5
+	var ry := pond.size.y * 0.5
 	var phase := water_frame / LOOP * TAU
-	# 所有水体图层逐层向内收，全部内嵌在 pond 矩形内，避免任何一层突出造成“溢出”。
-	draw_rect(pond, POND_RIM)
-	var water := pond.grow(-6.0)
-	draw_rect(water, POND_BODY)
-	draw_rect(Rect2(water.position, Vector2(water.size.x, water.size.y * 0.40)), POND_SHEEN)
+
+	# 1. 湿润泥土与浅草外岸（凹入草地的自然边缘）
+	_draw_organic_oval(center + Vector2(0, 1), rx + 5.0, ry + 4.0, Color(0.28, 0.44, 0.30), 2.0, 3.0)
+	_draw_organic_oval(center, rx + 2.0, ry + 1.5, Color(0.45, 0.38, 0.28), 2.0, 2.5)
+	# 2. 水体深色上岸阴影（制造水面略低于草地的立体凹陷感）
+	_draw_organic_oval(center, rx - 1.0, ry - 1.0, Color(0.15, 0.39, 0.48), 2.0, 2.0)
+	# 3. 主池水（略微下移，露出一圈上岸阴影）+ 天光浅色水心
+	var water_c := center + Vector2(0, 2.5)
+	var wrx := maxf(rx - 3.5, 4.0)
+	var wry := maxf(ry - 3.5, 4.0)
+	_draw_organic_oval(water_c, wrx, wry, POND_BODY, 2.0, 1.8)
+	var sky_tint := POND_SHEEN.lerp(DayCycle.sky, 0.18)
+	_draw_organic_oval(water_c + Vector2(-wrx * 0.06, -wry * 0.12), wrx * 0.72, wry * 0.56, sky_tint, 2.0, 1.2)
+
+	# 悬停可甩杆：温柔的椭圆日光微亮
 	if cast_hovered and not fishing_active:
-		draw_rect(water.grow(-4.0), HOVER_TINT)
-	# 水面波光：原地用 sin 轻轻摆动，无缝循环。
-	var lane := water.size.x - 52.0
-	for i in range(4):
-		var rx := water.position.x + 18.0 + lane * (i / 3.0) + sin(phase * 2.0 + i * 1.2) * 4.0
-		var ry := water.position.y + water.size.y * 0.34 + (i % 2) * 14.0
-		_pixel_rect(Vector2(rx, ry), Vector2(24, 4), RIPPLE_COLOR)
-	# 鱼影：以水体中心为轴用 sin 往返游动，振幅限制在水体内。
+		_draw_organic_oval(water_c, wrx - 2.0, wry - 2.0, HOVER_TINT, 2.0, 1.2)
+
+	# 4. 鱼影：在椭圆水体内悠闲往返游动，绝不越出岸线
 	for i in range(3):
-		var fx := water.position.x + water.size.x * 0.5 + sin(phase + i * 2.1) * (water.size.x * 0.30)
-		var fy := water.position.y + water.size.y * (0.46 + 0.16 * i)
-		_pixel_rect(Vector2(fx - 7.0, fy), Vector2(14, 5), FISH_SHADOW)
+		var oy := (-0.28 + 0.30 * i) * wry
+		var max_x := wrx * sqrt(maxf(0.15, 1.0 - (oy / wry) * (oy / wry))) * 0.62
+		var fx := water_c.x + sin(phase + i * 2.1) * max_x
+		var fy := water_c.y + oy
+		_pixel_rect(Vector2(fx - 6.0, fy), Vector2(12, 4), FISH_SHADOW)
+		var dir := 1.0 if cos(phase + i * 2.1) >= 0.0 else -1.0
+		_pixel_rect(Vector2(fx - dir * 8.0, fy + 1.0), Vector2(3, 2), FISH_SHADOW)
+
+	# 5. 水面轻波纹
+	for i in range(4):
+		var ry_off := (-0.35 + 0.24 * i) * wry
+		var rx_off := (-0.42 + 0.28 * i) * wrx + sin(phase * 2.0 + i * 1.4) * 3.5
+		_pixel_rect(Vector2(water_c.x + rx_off, water_c.y + ry_off), Vector2(18, 2.5), RIPPLE_COLOR)
+
+	# 6. 专注甩杆时，在浮漂落点周围荡出扩散水波圈
+	if fishing_active:
+		var bp := _get_bobber_pos(w, h)
+		var r_prog := fmod(water_frame * 0.08, 1.0)
+		var r_w := 6.0 + r_prog * 18.0
+		var r_a := (1.0 - r_prog) * 0.65
+		_pixel_rect(Vector2(bp.x - r_w, bp.y + 1.0), Vector2(r_w * 2.0, 1.5), Color(0.88, 0.96, 0.96, r_a))
+		_pixel_rect(Vector2(bp.x - r_w * 0.65, bp.y - 2.0), Vector2(r_w * 1.3, 1.5), Color(0.88, 0.96, 0.96, r_a * 0.7))
+
+	# 7. 漂浮荷叶与一朵粉白小荷花（随水微微起伏）
+	var bob1 := sin(phase * 2.0) * 1.0
+	var bob2 := sin(phase * 2.0 + 1.8) * 1.0
+	_draw_lily_pad(water_c + Vector2(wrx * 0.42, -wry * 0.22 + bob1), 11.0, true)
+	_draw_lily_pad(water_c + Vector2(wrx * 0.24, wry * 0.34 + bob2), 8.0, false)
+	_draw_lily_pad(water_c + Vector2(-wrx * 0.48, wry * 0.22 - bob1), 9.0, false)
+
+	# 8. 岸边鹅卵石与两簇轻摆的芦苇/香蒲
+	_draw_pebble(center + Vector2(-rx * 0.78, ry * 0.56), Vector2(10, 5), Color(0.58, 0.60, 0.56))
+	_draw_pebble(center + Vector2(-rx * 0.64, ry * 0.72), Vector2(7, 4), Color(0.68, 0.66, 0.60))
+	_draw_pebble(center + Vector2(rx * 0.74, -ry * 0.64), Vector2(9, 4), Color(0.56, 0.58, 0.55))
+	_draw_pebble(center + Vector2(rx * 0.62, ry * 0.70), Vector2(11, 5), Color(0.62, 0.60, 0.54))
+	_draw_reeds(center + Vector2(rx * 0.88, -ry * 0.15), phase, 1.0)
+	_draw_reeds(center + Vector2(-rx * 0.84, -ry * 0.42), phase + 1.4, -1.0)
+
+	# 钓获闪光
 	if reward_flash > 0.0:
 		var flash_color := Color(1.0, 0.95, 0.46, reward_flash)
-		_pixel_rect(water.position + Vector2(water.size.x * 0.46, water.size.y * 0.16), Vector2(30, 6), flash_color)
-		_pixel_rect(water.position + Vector2(water.size.x * 0.50, water.size.y * 0.04), Vector2(6, 26), flash_color)
+		_pixel_rect(water_c + Vector2(-15, -3), Vector2(30, 6), flash_color)
+		_pixel_rect(water_c + Vector2(-3, -13), Vector2(6, 26), flash_color)
+
+func _draw_lily_pad(pos: Vector2, radius: float, with_flower: bool) -> void:
+	var pad_dark := Color(0.18, 0.48, 0.27)
+	var pad_top := Color(0.30, 0.66, 0.36)
+	_pixel_rect(pos + Vector2(-radius, -radius * 0.35 + 1.5), Vector2(radius * 2.0, radius * 0.85), pad_dark)
+	_pixel_rect(pos + Vector2(-radius + 1.0, -radius * 0.45), Vector2(radius * 2.0 - 2.0, radius * 0.80), pad_top)
+	# 荷叶小缺口
+	_pixel_rect(pos + Vector2(radius * 0.35, -radius * 0.45), Vector2(3.0, 3.0), POND_BODY)
+	if with_flower:
+		_pixel_rect(pos + Vector2(-4, -6), Vector2(8, 4), Color(0.96, 0.68, 0.74))
+		_pixel_rect(pos + Vector2(-2.5, -8), Vector2(5, 3), Color(0.99, 0.84, 0.88))
+		_pixel_rect(pos + Vector2(-1, -5.5), Vector2(2, 2), Color(0.98, 0.86, 0.34))
+
+func _draw_pebble(pos: Vector2, sz: Vector2, col: Color) -> void:
+	_pixel_rect(pos + Vector2(0, 1), sz, col.darkened(0.22))
+	_pixel_rect(pos + Vector2(1, 0), Vector2(sz.x - 2, sz.y - 1), col)
+	_pixel_rect(pos + Vector2(2, 0.5), Vector2(maxf(sz.x * 0.35, 2.0), 1.5), col.lightened(0.18))
+
+func _draw_reeds(base: Vector2, phase: float, lean: float) -> void:
+	var sway := sin(phase * 1.5) * 1.8
+	var stalks := [[-4.0, 18.0, true], [0.0, 22.0, true], [4.0, 15.0, false]]
+	for st in stalks:
+		var ox: float = st[0]
+		var sh: float = st[1]
+		var top := base + Vector2(ox + sway + lean * 2.0, -sh)
+		draw_line(base + Vector2(ox, 0), top, Color(0.26, 0.50, 0.28), 2.0)
+		if bool(st[2]):
+			# 棕色小香蒲穗
+			_pixel_rect(top + Vector2(-1.5, 1.0), Vector2(3.5, 6.0), Color(0.48, 0.28, 0.16))
+
+func _get_bobber_pos(w: float, h: float) -> Vector2:
+	var pond := _get_pond_rect()
+	var c := pond.get_center()
+	return Vector2(c.x - pond.size.x * 0.14, c.y - pond.size.y * 0.06 + sin(water_frame / LOOP * TAU * 4.0) * 2.5)
 
 func _draw_desk(w: float, h: float) -> void:
 	var base := Vector2(w * 0.12, h * 0.60)
@@ -418,17 +517,79 @@ func _draw_fisher(w: float, h: float) -> void:
 	_pixel_rect(p + Vector2(-4, -12), Vector2(28, 30), _lit(Color(0.84, 0.36, 0.27)))
 	_pixel_rect(p + Vector2(0, 18), Vector2(8, 20), _lit(Color(0.16, 0.25, 0.31)))
 	_pixel_rect(p + Vector2(18, 18), Vector2(8, 20), _lit(Color(0.16, 0.25, 0.31)))
+	var grip := p + Vector2(24, -12)
 	if fishing_active:
-		var rod_end := Vector2(w * 0.45, h * 0.48 + sin(water_frame / LOOP * TAU * 4.0) * 5.0)
-		draw_line(p + Vector2(24, -12), rod_end, _lit(rod_color), 3.0)
-		var bobber_pos := rod_end + Vector2(0, 38)
+		var bobber_pos := _get_bobber_pos(w, h)
+		var rod_end := Vector2(bobber_pos.x, minf(bobber_pos.y - 34.0, h * 0.46))
+		_draw_rod_body(grip, rod_end)
 		draw_line(rod_end, bobber_pos, _lit(Color(0.12, 0.18, 0.19, 0.55)), 1.0)
+		# 水下垂挂的鱼饵微影（浮漂下方）
+		if bait_id != "":
+			draw_line(bobber_pos + Vector2(0, 3), bobber_pos + Vector2(0, 11), _lit(Color(0.12, 0.18, 0.19, 0.35)), 1.0)
+			_draw_equipped_bait(bobber_pos + Vector2(0, 11), true)
 		if rod_glow:
 			draw_rect(Rect2((bobber_pos - Vector2(6, 5)).round(), Vector2(12, 10)), Color(bobber_color, 0.28))
 		_pixel_rect(bobber_pos - Vector2(3, 2), Vector2(6, 3), bobber_color if rod_glow else _lit(bobber_color))
 		_pixel_rect(bobber_pos + Vector2(-3, 1), Vector2(6, 2), _lit(Color(0.96, 0.96, 0.94)))
 	else:
-		draw_line(p + Vector2(24, -12), p + Vector2(78, -32), _lit(rod_color), 3.0)
+		var rod_end := p + Vector2(78, -32)
+		_draw_rod_body(grip, rod_end)
+		# 待机时如果挂了鱼饵，从竿尖垂下一小段鱼线和清晰的鱼饵小挂件，一眼可见
+		if bait_id != "":
+			var sway := sin(water_frame / LOOP * TAU * 3.0) * 1.5
+			var hook := rod_end + Vector2(sway, 16)
+			draw_line(rod_end, hook, _lit(Color(0.12, 0.18, 0.19, 0.50)), 1.0)
+			_draw_equipped_bait(hook, false)
+
+func _draw_rod_body(grip: Vector2, tip: Vector2) -> void:
+	draw_line(grip, tip, _lit(rod_color), 3.0)
+	match rod_id:
+		"bamboo":
+			# 竹节纹
+			for frac in [0.30, 0.58, 0.82]:
+				var pt := grip.lerp(tip, frac)
+				_pixel_rect(pt - Vector2(1.5, 1.5), Vector2(3, 3), _lit(Color(0.42, 0.30, 0.16)))
+		"blue_light":
+			# 银蓝金属导环
+			for frac in [0.40, 0.72]:
+				var pt := grip.lerp(tip, frac)
+				_pixel_rect(pt - Vector2(1, 1), Vector2(2.5, 2.5), _lit(Color(0.86, 0.94, 0.98)))
+		"deep_work":
+			# 机械轴荧光绿握把环
+			var ring := grip.lerp(tip, 0.18)
+			_pixel_rect(ring - Vector2(2, 2), Vector2(4, 4), Color(0.39, 0.83, 0.44))
+		"night_shift":
+			# 竿尖微光小灯
+			draw_rect(Rect2((tip - Vector2(3, 3)).round(), Vector2(6, 6)), Color(0.61, 0.95, 1.0, 0.32))
+			_pixel_rect(tip - Vector2(1.5, 1.5), Vector2(3, 3), Color(0.76, 0.98, 1.0))
+		"salvage":
+			# 握把处黄铜大卷线轮
+			var reel := grip.lerp(tip, 0.16) + Vector2(0, 3)
+			_pixel_rect(reel - Vector2(3, 3), Vector2(6, 6), _lit(Color(0.86, 0.68, 0.28)))
+			_pixel_rect(reel - Vector2(1, 1), Vector2(2, 2), _lit(Color(0.48, 0.34, 0.14)))
+
+func _draw_equipped_bait(pos: Vector2, underwater: bool) -> void:
+	var a := 0.78 if underwater else 1.0
+	match bait_id:
+		"paid_worm":
+			var wig := sin(water_frame * 0.9) * 1.2
+			_pixel_rect(pos + Vector2(-3, 0), Vector2(4, 2), _lit(Color(0.86, 0.34, 0.28, a)))
+			_pixel_rect(pos + Vector2(0, 1.5 + wig * 0.5), Vector2(4, 2), _lit(Color(0.92, 0.44, 0.36, a)))
+		"report_shrimp":
+			_pixel_rect(pos + Vector2(-3, 0), Vector2(5, 3), _lit(Color(0.95, 0.58, 0.36, a)))
+			_pixel_rect(pos + Vector2(1, 2), Vector2(3, 2), _lit(Color(0.90, 0.46, 0.26, a)))
+		"midnight_krill":
+			draw_rect(Rect2((pos - Vector2(4, 2)).round(), Vector2(10, 7)), Color(0.46, 0.88, 1.0, 0.28))
+			_pixel_rect(pos + Vector2(-2.5, 0), Vector2(6, 2.5), Color(0.64, 0.94, 1.0, a))
+		"paperclip_magnet":
+			_pixel_rect(pos + Vector2(-3, 0), Vector2(2, 5), _lit(Color(0.84, 0.26, 0.24, a)))
+			_pixel_rect(pos + Vector2(1, 0), Vector2(2, 5), _lit(Color(0.84, 0.26, 0.24, a)))
+			_pixel_rect(pos + Vector2(-3, 3.5), Vector2(6, 2), _lit(Color(0.84, 0.26, 0.24, a)))
+			_pixel_rect(pos + Vector2(-3, 0), Vector2(2, 1.5), _lit(Color(0.90, 0.92, 0.94, a)))
+			_pixel_rect(pos + Vector2(1, 0), Vector2(2, 1.5), _lit(Color(0.90, 0.92, 0.94, a)))
+		"iced_americano":
+			_pixel_rect(pos + Vector2(-2.5, 0), Vector2(5, 4), _lit(Color(0.36, 0.22, 0.14, a)))
+			_pixel_rect(pos + Vector2(-1, 1), Vector2(2, 1), _lit(Color(0.68, 0.50, 0.34, a)))
 
 func _draw_tree(w: float, h: float) -> void:
 	var base := Vector2(w * 0.82, h * 0.66)
@@ -517,11 +678,14 @@ func _clipped_pixel_rect(pos: Vector2, rect_size: Vector2, color: Color, clip_bo
 func _draw_grass(w: float, h: float) -> void:
 	if w <= 1.0 or h <= 1.0:
 		return
+	var pond := _get_pond_rect().grow(6.0)
 	for i in range(18):
 		var x := fmod(i * 43.0 + 19.0, w)
-		var y := h * 0.77 + (i % 4) * 8
-		_pixel_rect(Vector2(x, y), Vector2(6, 18), Color(0.24, 0.48, 0.28, 0.75))
-		_pixel_rect(Vector2(x + 7, y + 6), Vector2(5, 12), Color(0.55, 0.68, 0.32, 0.75))
+		var y := h * 0.76 + (i % 4) * 8
+		if pond.has_point(Vector2(x + 6, y + 6)):
+			continue
+		_pixel_rect(Vector2(x, y), Vector2(6, 16), Color(0.24, 0.48, 0.28, 0.75))
+		_pixel_rect(Vector2(x + 7, y + 5), Vector2(5, 11), Color(0.55, 0.68, 0.32, 0.75))
 
 func _update_pond_hover(local_position: Vector2) -> void:
 	var over_mon := _get_monitor_frame_rect(size.x, size.y).grow(4.0).has_point(local_position)
@@ -568,11 +732,12 @@ func _get_tree_click_rect() -> Rect2:
 	return Rect2(crown_pos - Vector2(4, 6), Vector2(crown * 1.2 + 8, crown * 0.85 + trunk_h + 18))
 
 func _get_pond_rect() -> Rect2:
-	return Rect2(Vector2(size.x * 0.30, size.y * 0.40), Vector2(size.x * 0.40, size.y * 0.34))
+	# 嵌在草地中的自然池塘（不再突到天空里像鱼缸）
+	return Rect2(Vector2(size.x * 0.30, size.y * 0.58), Vector2(size.x * 0.44, size.y * 0.30))
 
 func _get_pond_click_rect() -> Rect2:
 	var pond := _get_pond_rect()
-	return Rect2(pond.position + Vector2(0, -8), pond.size + Vector2(0, 18))
+	return pond.grow(6.0)
 
 func _pixel_rect(pos: Vector2, rect_size: Vector2, color: Color) -> void:
 	draw_rect(Rect2(pos.round(), rect_size.round()), color)
