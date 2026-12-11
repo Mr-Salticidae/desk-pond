@@ -41,29 +41,40 @@ func show_reward(fish: Dictionary, extras: Array = [], first_catch: bool = false
 func _build_content() -> void:
 	if reward_label != null:
 		return
-	body.add_theme_constant_override("separation", 12)
-	body.alignment = BoxContainer.ALIGNMENT_CENTER
+	body.add_theme_constant_override("separation", 10)
+
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(scroll)
+
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation", 10)
+	scroll.add_child(content)
 
 	reward_label = _centered_label(18, UITheme.INK)
-	body.add_child(reward_label)
+	content.add_child(reward_label)
 
 	rarity_label = _centered_label(14, UITheme.INK_SOFT)
-	body.add_child(rarity_label)
+	content.add_child(rarity_label)
 
 	description_label = _centered_label(14, UITheme.INK_SOFT)
 	description_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	description_label.custom_minimum_size = Vector2(300, 0)
-	body.add_child(description_label)
+	content.add_child(description_label)
 
 	flavor_label = _centered_label(13, UITheme.INK_FAINT)
 	flavor_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	flavor_label.custom_minimum_size = Vector2(290, 0)
-	body.add_child(flavor_label)
+	content.add_child(flavor_label)
 
 	extra_label = _centered_label(13, UITheme.POND)
 	extra_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	extra_label.custom_minimum_size = Vector2(300, 0)
-	body.add_child(extra_label)
+	content.add_child(extra_label)
 
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER

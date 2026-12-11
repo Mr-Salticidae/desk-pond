@@ -60,7 +60,7 @@ static func describe(row: Dictionary) -> String:
 	var day := "%d月%d日" % [int(parts[1]), int(parts[2])] if parts.size() == 3 else date
 	if not bool(row.get("recorded", true)):
 		return "%s · 这天还没开始记录" % day
-	if int(row.get("n", 0)) == 0 and int(row.get("t", 0)) == 0:
+	if int(row.get("n", 0)) == 0 and int(row.get("t", 0)) == 0 and int(row.get("s", 0)) == 0:
 		return "%s · 这天池塘在休息" % day
 	var bits: Array = []
 	if int(row.get("n", 0)) > 0:

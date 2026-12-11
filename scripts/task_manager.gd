@@ -91,12 +91,17 @@ func update_task_title(task_id: String, new_title: String) -> bool:
 	if clean_title == "":
 		_show_feedback("任务标题不能为空")
 		return false
+	var found := false
 	for i in range(tasks.size()):
 		var task: Dictionary = tasks[i]
 		if String(task.get("id", "")) == task_id:
 			task["title"] = clean_title
 			tasks[i] = task
+			found = true
 			break
+	if not found:
+		_show_feedback("这条任务已不在列表里")
+		return false
 	_render_tasks()
 	_show_feedback("任务已更新")
 	tasks_changed.emit(get_tasks())

@@ -257,7 +257,7 @@ static func build_eval(snap: Dictionary, tank: EcoTank) -> Dictionary:
 		"stars": stars,
 		"score": int(EcoTank.STAR_SCORES[stars - 1]) if stars > 0 else 0,
 		"prev_star_score": int(EcoTank.STAR_SCORES[stars - 1]) if stars > 0 else 0,
-		"next_star_score": 0,
+		"next_star_score": int(EcoTank.STAR_SCORES[stars]) if stars < EcoTank.STAR_SCORES.size() else 0,
 		"visitors_present": (snap.get("visitors", []) as Array).duplicate(),
 		"visitors_ready": (snap.get("visitors", []) as Array).duplicate(),
 	}

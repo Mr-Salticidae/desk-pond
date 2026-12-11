@@ -510,14 +510,19 @@ func evaluate(ctx: Dictionary) -> Dictionary:
 	state["best_stars"] = maxi(int(state.get("best_stars", 0)), stars)
 
 	var total_caught := 0
+	var eligible_caught := 0
 	for fid in counts:
-		total_caught += int(counts[fid])
+		var c := int(counts[fid])
+		total_caught += c
+		if not is_excluded(String(fid)):
+			eligible_caught += c
 
 	var result := {
 		"fish": fish,
 		"per_species": per_species,
 		"capacity": capacity(),
 		"total_caught": total_caught,
+		"eligible_caught": eligible_caught,
 		"oxygen": oxygen,
 		"clean": clean,
 		"beauty": beauty,
@@ -585,8 +590,8 @@ func _hints(r: Dictionary) -> Array:
 			waiting += 1
 	if waiting > 0:
 		hints.append("有客人在缸外徘徊……完成一次专注看看")
-	var overflow := int(r["total_caught"]) - fish.size()
-	if overflow > 0 and fish.size() >= int(r["capacity"]):
+	var overflow := int(r.get("eligible_caught", r["total_caught"])) - fish.size()
+	if overflow > 0 and fish.size() >= int(r["capacity"]) and tank_level() < tank_levels.size() - 1:
 		hints.append("还有 %d 条鱼在池塘里，扩缸就能接它们进来" % overflow)
 	if int(r["next_star_score"]) > 0:
 		hints.append("再得 %d 分升到 %d 星" % [int(r["next_star_score"]) - int(r["score"]), int(r["stars"]) + 1])

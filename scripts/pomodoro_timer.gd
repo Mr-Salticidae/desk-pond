@@ -72,14 +72,24 @@ func start_focus() -> void:
 		if paused_from_state == "focusing":
 			pause_or_resume()
 			return
+	# 改完时长没按回车直接点池塘甩杆：先提交输入框，确保本次就按新时长跑
+	if focus_spin and focus_spin.field and focus_spin.field.has_focus():
+		focus_spin._commit_text()
+		focus_spin.field.release_focus()
+	if break_spin and break_spin.field and break_spin.field.has_focus():
+		break_spin._commit_text()
+		break_spin.field.release_focus()
 	# 休息中暂停的：视为放弃休息，开启一次全新专注；
 	# 不能沿用剩余的休息秒数，否则几分钟就能白拿一次专注奖励
 	_begin_focus(focus_seconds)
 
-# 首次打开时的 1 分钟试钓。正计时模式靠手动收竿，不套用这条引导。
+# 首次打开时的 1 分钟试钓；若存档刚好处于正计时模式，也先切回倒计时再启动，避免点按钮无反应。
 func start_intro_focus() -> void:
-	if state == "idle" and not count_up:
-		_begin_focus(INTRO_FOCUS_SECONDS)
+	if state != "idle":
+		return
+	if count_up:
+		set_count_up(false)
+	_begin_focus(INTRO_FOCUS_SECONDS)
 
 func _begin_focus(duration_seconds: int) -> void:
 	seconds_left = duration_seconds

@@ -38,21 +38,57 @@ static func compare(a: String, b: String) -> int:
 		return 1
 	if pre_b == "":
 		return -1
-	return 1 if pre_a > pre_b else -1
+	var seg_a := pre_a.split(".")
+	var seg_b := pre_b.split(".")
+	for i in range(maxi(seg_a.size(), seg_b.size())):
+		if i >= seg_a.size():
+			return -1
+		if i >= seg_b.size():
+			return 1
+		var sa: String = seg_a[i]
+		var sb: String = seg_b[i]
+		if sa == sb:
+			continue
+		if _is_digits(sa) and _is_digits(sb):
+			return 1 if int(sa) > int(sb) else -1
+		return 1 if sa > sb else -1
+	return 0
+
+static func _strip_v(v: String) -> String:
+	var s := v.strip_edges()
+	if s.begins_with("v") or s.begins_with("V"):
+		return s.substr(1)
+	return s
+
+static func _is_digits(s: String) -> bool:
+	if s == "":
+		return false
+	for ch in s:
+		if ch < "0" or ch > "9":
+			return false
+	return true
 
 # "v0.7.1-beta" -> [[0, 7, 1], "beta"]；格式不对返回 []
 static func _parse(v: String) -> Array:
-	v = v.strip_edges().trim_prefix("v").trim_prefix("V")
+	v = _strip_v(v)
 	if v == "":
 		return []
+	# 剥离 SemVer 构建元数据（+build）
+	var plus := v.find("+")
+	if plus >= 0:
+		if plus == v.length() - 1:
+			return []
+		v = v.substr(0, plus)
 	var pre := ""
 	var dash := v.find("-")
 	if dash >= 0:
 		pre = v.substr(dash + 1)
+		if pre == "":
+			return []
 		v = v.substr(0, dash)
 	var core: Array = []
 	for part in v.split("."):
-		if not part.is_valid_int():
+		if not _is_digits(part):
 			return []
 		core.append(int(part))
 	return [core, pre]
@@ -70,7 +106,7 @@ static func parse_latest(body: String) -> Dictionary:
 	if not url.begins_with("https://"):
 		url = DEFAULT_PAGE
 	return {
-		"version": version.trim_prefix("v"),
+		"version": _strip_v(version),
 		"url": url,
 		"notes": String(data.get("notes", "")).strip_edges().left(60),
 	}

@@ -46,7 +46,7 @@ func _milestone_met(unlock: Dictionary, stats: Dictionary) -> bool:
 		"total_sessions":
 			return int(stats.get("total_sessions", 0)) >= int(unlock.get("value", 0))
 		"total_catches":
-			return _total_catches() >= int(unlock.get("value", 0))
+			return _total_catches() + 1 >= int(unlock.get("value", 0))
 	return false
 
 func _total_catches() -> int:

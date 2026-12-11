@@ -119,6 +119,8 @@ func _test_describe() -> void:
 	_check(DailyChart.describe({"date": "2026-10-01", "recorded": false}).find("还没开始记录") >= 0, "未记录的日子不假装有数据")
 	var idle := DailyChart.describe({"date": "2026-10-02", "m": 0, "n": 0, "t": 0, "s": 0, "fish": 0, "recorded": true})
 	_check(idle.find("休息") >= 0 and idle.find("未完成") < 0 and idle.find("断") < 0, "空白的日子不写断签 / 未完成：%s" % idle)
+	var pearl_only := DailyChart.describe({"date": "2026-10-03", "m": 0, "n": 0, "t": 0, "s": 9, "fish": 0, "recorded": true})
+	_check(pearl_only.find("贝壳 +9") >= 0 and pearl_only.find("休息") < 0, "仅收珍珠的日子显示贝壳：%s" % pearl_only)
 
 func _test_main_integration() -> void:
 	SaveManager.save_path = TEST_SAVE

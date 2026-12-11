@@ -28,6 +28,7 @@ func _test_compare() -> void:
 	var newer := [
 		["0.7.1", "0.7.0"], ["0.10.0", "0.9.9"], ["1.0.0", "0.99.99"], ["v0.7.0", "0.6.2"],
 		["0.7.0", "0.7.0-beta"], ["0.7.0-rc", "0.7.0-beta"], ["0.7.0.1", "0.7.0"],
+		["0.8.0-beta.10", "0.8.0-beta.2"], ["0.8.0+20260401", "0.7.9"],
 	]
 	for pair in newer:
 		_check(UpdateCheck.is_newer(pair[0], pair[1]), "%s 比 %s 新" % pair)
@@ -35,6 +36,8 @@ func _test_compare() -> void:
 	_check(not UpdateCheck.is_newer("0.7.0", "0.7.0"), "同版本不算新")
 	_check(not UpdateCheck.is_newer("0.7", "0.7.0"), "0.7 和 0.7.0 一样")
 	_check(not UpdateCheck.is_newer("", "0.6.2") and not UpdateCheck.is_newer("abc", "0.6.2"), "格式不对的版本号不算新")
+	_check(not UpdateCheck.is_newer("vV0.8.0", "0.7.0") and not UpdateCheck.is_newer("0.8.0-", "0.7.0"), "双前缀 / 空预发布被拒绝")
+	_check(UpdateCheck.parse_latest('{"version": "V0.8.0"}').get("version") == "0.8.0", "大写 V 前缀正确剥离")
 	_check(UpdateCheck.current_version() != "" and UpdateCheck.current_version() != "0.0.0", "读得到自己的版本号（%s）" % UpdateCheck.current_version())
 
 func _test_parse() -> void:

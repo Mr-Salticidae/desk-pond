@@ -220,6 +220,9 @@ func _notification(what: int) -> void:
 			get_tree().quit()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		_save_now()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_dragging_window = false
+		_resizing = 0
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
 		_check_day_rollover()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -633,6 +636,8 @@ func _on_focus_completed() -> void:
 	_request_attention()
 	_refresh_aquarium()
 	_render_collection()
+	if shop and shop.visible:
+		shop.refresh(_eco_ctx())
 	_save_now()
 
 # 休息结束：以前是静默回到待机，窗口被挡住时根本不知道该回来了
@@ -667,6 +672,8 @@ func _on_task_completed(task: Dictionary) -> void:
 	daily_log.add_task(_today())
 	if eco.task_reward(_today()) > 0:
 		_flash_shells()
+		if shop and shop.visible:
+			shop.refresh(_eco_ctx())
 	_save_now()
 
 func _on_tasks_changed(tasks: Array) -> void:
@@ -823,16 +830,37 @@ func _on_title_bar_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _dragging_window:
 		get_window().position = _clamp_window_to_screen(DisplayServer.mouse_get_position() - _drag_anchor)
 
-# 把主窗口约束在整个虚拟桌面（所有屏幕合并）范围内：既不会被拖出桌面外丢失，
-# 又能在多显示器之间自由拖动，不会卡在屏幕交界处。
+# 按窗口中心最近的物理屏幕可用区约束，避免异形多屏合并外接矩形产生无显示器死区。
 func _clamp_window_to_screen(pos: Vector2i) -> Vector2i:
 	var win := get_window()
-	var area := _virtual_usable_rect()
+	var area := _nearest_usable_rect(pos, win.size)
 	var max_x := area.position.x + area.size.x - win.size.x
 	var max_y := area.position.y + area.size.y - win.size.y
 	pos.x = clampi(pos.x, area.position.x, maxi(area.position.x, max_x))
 	pos.y = clampi(pos.y, area.position.y, maxi(area.position.y, max_y))
 	return pos
+
+func _nearest_usable_rect(pos: Vector2i, win_size: Vector2i) -> Rect2i:
+	var center := pos + win_size / 2
+	var best := DisplayServer.screen_get_usable_rect(0)
+	var best_d2 := INF
+	for i in range(DisplayServer.get_screen_count()):
+		var r := DisplayServer.screen_get_usable_rect(i)
+		if r.has_point(center):
+			return r
+		var cx := clampi(center.x, r.position.x, r.end.x)
+		var cy := clampi(center.y, r.position.y, r.end.y)
+		var d2 := float((center.x - cx) * (center.x - cx) + (center.y - cy) * (center.y - cy))
+		if d2 < best_d2:
+			best_d2 = d2
+			best = r
+	return best
+
+func _is_rect_on_any_screen(rect: Rect2i) -> bool:
+	for i in range(DisplayServer.get_screen_count()):
+		if DisplayServer.screen_get_usable_rect(i).encloses(rect):
+			return true
+	return false
 
 func _virtual_usable_rect() -> Rect2i:
 	var rect := DisplayServer.screen_get_usable_rect(0)
@@ -1000,7 +1028,7 @@ func _mini_position() -> Vector2i:
 	var saved: Variant = save_data["settings"]["mini"].get("pos", [])
 	if typeof(saved) == TYPE_ARRAY and saved.size() == 2:
 		var p := Vector2i(int(saved[0]), int(saved[1]))
-		if _virtual_usable_rect().encloses(Rect2i(p, MiniBar.SIZE)):
+		if _is_rect_on_any_screen(Rect2i(p, MiniBar.SIZE)):
 			return p
 	var area := DisplayServer.screen_get_usable_rect(get_window().current_screen)
 	return area.end - MiniBar.SIZE - Vector2i(MINI_MARGIN, MINI_MARGIN)
@@ -1023,19 +1051,33 @@ func _close_cards() -> void:
 		if c.visible:
 			c.hide()
 
-# 展开时补弹小窗期间的收获：最后一条的完整奖励；钓了不止一次时，加一行汇总
+# 展开时补弹小窗期间的收获：最后一条的完整奖励；钓了不止一次时，合并期间全部赠礼 / 访客与首次钓获标记
 func _show_pending_rewards() -> void:
 	if _pending_rewards.is_empty():
 		return
 	var last: Dictionary = _pending_rewards.back()
 	var extras: Array = (last["extras"] as Array).duplicate()
+	var any_first := false
+	for r in _pending_rewards:
+		if bool(r.get("first_catch", false)):
+			any_first = true
 	if _pending_rewards.size() > 1:
 		var names: Array = []
-		for r in _pending_rewards:
+		var earlier_specials: Array = []
+		for i in range(_pending_rewards.size()):
+			var r: Dictionary = _pending_rewards[i]
 			names.append(String((r["fish"] as Dictionary).get("name", "")))
+			if i < _pending_rewards.size() - 1:
+				for line in (r["extras"] as Array):
+					var s := String(line)
+					if not s.begins_with("+") and not s.begins_with("专注满"):
+						earlier_specials.append(s)
+		for s in earlier_specials:
+			if not extras.has(s):
+				extras.append(s)
 		extras.insert(0, "小窗期间一共钓到 %d 条：%s" % [names.size(), "、".join(names)])
 	_pending_rewards.clear()
-	reward_popup.show_reward(last["fish"], extras, bool(last.get("first_catch", false)))
+	reward_popup.show_reward(last["fish"], extras, any_first)
 
 # 图鉴已并入水族馆：作为缸内「图鉴」子标签的内容，铺在场景区里。
 func _build_catalog_view() -> void:
@@ -1450,7 +1492,9 @@ func _render_collection() -> void:
 		var eco_info: Dictionary = fish.get("eco", {})
 		var lv := EcoTank.species_level(count)
 		var next := EcoTank.next_level_at(count)
-		var meta := "Lv.%d%s · %s" % [lv, "（再钓 %d 条升级）" % (next - count) if next > 0 else "（满级）", String(eco_info.get("trait_desc", ""))]
+		var is_milestone := int(fish.get("weight", 0)) <= 0
+		var lv_note := "（限定）" if is_milestone else ("（再钓 %d 条升级）" % (next - count) if next > 0 else "（满级）")
+		var meta := "Lv.%d%s · %s" % [lv, lv_note, String(eco_info.get("trait_desc", ""))]
 		var first := String((save_data.get("first_caught", {}) as Dictionary).get(fish_id, ""))
 		if first != "":
 			meta += " · 首次钓获 " + first
@@ -1719,6 +1763,8 @@ func _on_pearl_tapped(pos: Vector2) -> void:
 	aquarium_view.set_pending_pearls(eco.pearls())
 	Audio.play_pearl()
 	_flash_shells()
+	if shop and shop.visible:
+		shop.refresh(_eco_ctx())
 	_save_now()
 
 # 布置时自动全屏（缸越大越好摆），退出布置时恢复原来的样子
@@ -1983,6 +2029,7 @@ func _open_visit(friend: Dictionary) -> void:
 	if in_mini:
 		_exit_mini()
 	var tank := EcoShare.build_tank(friend, fishing_manager.get_fish_data())
+	visit_view.reset_runtime_state()
 	visit_view.set_presentation(true, true, "「%s」" % EcoShare.display_name(friend))
 	visit_view.update_tank(tank, EcoShare.build_eval(friend, tank), _eco_names(), friend.get("levels", {}))
 	visit_sub.text = "%d 星 · %s" % [int(friend.get("stars", 0)), EcoShare.summary(friend)]

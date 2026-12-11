@@ -50,6 +50,9 @@ func _notification(what: int) -> void:
 			refresh()
 		else:
 			anim_timer.stop()
+			_toast_left = 0.0
+			if toast_panel:
+				toast_panel.visible = false
 
 func bind(timer: PomodoroTimer) -> void:
 	pomodoro = timer

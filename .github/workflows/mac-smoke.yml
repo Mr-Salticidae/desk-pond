@@ -66,16 +66,19 @@ jobs:
       - name: 无界面启动（主场景跑 300 帧）
         run: |
           mkdir -p logs
-          "$EXE" --headless --quit-after 300 -- --font-debug > logs/headless.log 2>&1; code=$?
+          code=0
+          "$EXE" --headless --quit-after 300 -- --font-debug > logs/headless.log 2>&1 || code=$?
           tail -20 logs/headless.log
           # 字体解析情况（中文靠打包的像素字体补，这里应是 has 中=true）
           grep -A8 FONT_DEBUG logs/headless.log || true
+          if ! grep -q "has 中=true" logs/headless.log; then echo "::error::中文字体回退未生效（缺少 has 中=true）"; exit 1; fi
           if grep -E "SCRIPT ERROR|Parse Error|Failed loading|Can't open" logs/headless.log; then echo "::error::启动日志里有脚本 / 资源报错"; exit 1; fi
           [ $code -eq 0 ] || { echo "::error::退出码 $code"; exit 1; }
 
       - name: 无界面带分享码启动（逛朋友的缸）
         run: |
-          "$EXE" --headless --quit-after 300 -- --visit="$VISIT_CODE" > logs/visit.log 2>&1; code=$?
+          code=0
+          "$EXE" --headless --quit-after 300 -- --visit="$VISIT_CODE" > logs/visit.log 2>&1 || code=$?
           tail -20 logs/visit.log
           if grep -E "SCRIPT ERROR|Parse Error|Failed loading" logs/visit.log; then echo "::error::逛缸路径有报错"; exit 1; fi
           [ $code -eq 0 ] || { echo "::error::退出码 $code"; exit 1; }

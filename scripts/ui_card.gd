@@ -78,10 +78,19 @@ func _build() -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	margin.add_child(body)
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible:
+		_dragging = false
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_dragging = false
+
 func _on_header_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_dragging = event.pressed
 	elif event is InputEventMouseMotion and _dragging:
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_dragging = false
+			return
 		position = _clamp_to_screen(position + Vector2i(event.relative))
 
 # 约束拖动位置，避免弹窗被拖丢后再也找不回来（exclusive 弹窗拖丢会阻塞主窗口）。
@@ -95,16 +104,26 @@ func _clamp_to_screen(pos: Vector2i) -> Vector2i:
 			pos.x = clampi(pos.x, 0, maxi(0, int(limit.x) - size.x))
 			pos.y = clampi(pos.y, 0, maxi(0, int(limit.y) - size.y))
 			return pos
-	# 独立原生窗口：约束在整个虚拟桌面（所有屏幕合并）范围内，可跨屏不卡边。
-	var area := _virtual_usable_rect()
+	# 独立原生窗口：按窗口中心最近的物理屏幕可用区约束，避免异形多屏合并外接矩形产生死区。
+	var area := _nearest_usable_rect(pos)
 	var max_x := area.position.x + area.size.x - size.x
 	var max_y := area.position.y + area.size.y - size.y
 	pos.x = clampi(pos.x, area.position.x, maxi(area.position.x, max_x))
 	pos.y = clampi(pos.y, area.position.y, maxi(area.position.y, max_y))
 	return pos
 
-func _virtual_usable_rect() -> Rect2i:
-	var rect := DisplayServer.screen_get_usable_rect(0)
-	for i in range(1, DisplayServer.get_screen_count()):
-		rect = rect.merge(DisplayServer.screen_get_usable_rect(i))
-	return rect
+func _nearest_usable_rect(pos: Vector2i) -> Rect2i:
+	var center := pos + size / 2
+	var best := DisplayServer.screen_get_usable_rect(0)
+	var best_d2 := INF
+	for i in range(DisplayServer.get_screen_count()):
+		var r := DisplayServer.screen_get_usable_rect(i)
+		if r.has_point(center):
+			return r
+		var cx := clampi(center.x, r.position.x, r.end.x)
+		var cy := clampi(center.y, r.position.y, r.end.y)
+		var d2 := float((center.x - cx) * (center.x - cx) + (center.y - cy) * (center.y - cy))
+		if d2 < best_d2:
+			best_d2 = d2
+			best = r
+	return best

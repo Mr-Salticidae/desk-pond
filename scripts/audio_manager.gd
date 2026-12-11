@@ -42,6 +42,10 @@ func init_muted(is_muted: bool) -> void:
 
 func set_muted(is_muted: bool) -> void:
 	muted = is_muted
+	if muted:
+		for p in _pool:
+			if p.playing:
+				p.stop()
 	_refresh_ambient()
 
 func _refresh_ambient() -> void:

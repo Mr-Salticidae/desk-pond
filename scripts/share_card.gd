@@ -50,10 +50,23 @@ func _ready() -> void:
 	_build_content()
 	WebShell.share_result.connect(_on_share_result)
 	WebShell.qr_ready.connect(_on_qr)
-	# 只在窗口开着时渲染卡片，关掉就停，不白白多跑一只缸
+	WebShell.caps_changed.connect(func():
+		if visible:
+			_update_buttons()
+			if not has_qr:
+				_request_qr()
+	)
+	# 只在窗口开着时渲染卡片，关掉就停（同时停掉 SubViewport 内鱼缸的 20Hz 定时器），不白白多跑一只缸
 	visibility_changed.connect(func():
 		card_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if visible else SubViewport.UPDATE_DISABLED
+		if card_tank and card_tank.anim_timer:
+			if visible:
+				card_tank.anim_timer.start()
+			else:
+				card_tank.anim_timer.stop()
 	)
+	if card_tank and card_tank.anim_timer:
+		card_tank.anim_timer.stop()
 
 # ---------- 卡片图（离屏渲染）----------
 

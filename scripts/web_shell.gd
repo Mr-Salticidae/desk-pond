@@ -16,6 +16,7 @@ extends Node
 signal safe_area_changed(insets: Dictionary)
 signal share_result(kind: String, ok: bool, detail: String)   # kind: share / save / copy
 signal qr_ready(image: Image)
+signal caps_changed
 
 var insets := {"top": 0.0, "right": 0.0, "bottom": 0.0, "left": 0.0}
 var immersive := false
@@ -111,6 +112,7 @@ func _on_js_caps(args: Array) -> void:
 	can_save_album = bool(caps.get("album", false))
 	can_qr = bool(caps.get("qr", false))
 	can_native_share = bool(caps.get("native", false))
+	caps_changed.emit()
 
 func _on_js_done(args: Array) -> void:
 	if args.size() < 3:
@@ -242,7 +244,9 @@ const _JS_SHARE := """
 			var u = new URL(window.location.href);
 			var c = u.searchParams.get('tank') || '';
 			if (!c && u.hash) { var m = /[#&]tank=([A-Za-z0-9_-]+)/.exec(u.hash); if (m) c = m[1]; }
-			if (c) { u.searchParams.delete('tank'); u.hash = u.hash.replace(/[#&]?tank=[A-Za-z0-9_-]+/, ''); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+			if (c) {
+				try { u.searchParams.delete('tank'); u.hash = u.hash.replace(/[#&]?tank=[A-Za-z0-9_-]+/, ''); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e2) {}
+			}
 			return c;
 		} catch (e) { return ''; }
 	};

@@ -247,6 +247,15 @@ func set_presentation(read_only_mode: bool, hud: bool, title: String) -> void:
 	_layout_overlays()
 	queue_redraw()
 
+# 切换不同好友的缸时清空上一次拜访残留的鱼食、名字牌与鱼群状态
+func reset_runtime_state() -> void:
+	food.clear()
+	name_tag = {}
+	floats.clear()
+	school_goals.clear()
+	agents.clear()
+	_synced_once = false
+
 func set_edit_mode(on: bool) -> void:
 	if read_only and on:
 		return
@@ -256,6 +265,8 @@ func set_edit_mode(on: bool) -> void:
 	selected_uid = -1
 	hover_uid = -1
 	dragging = false
+	if not on:
+		mouse_default_cursor_shape = Control.CURSOR_ARROW
 	food.clear()
 	name_tag = {}
 	tools_panel.visible = on
@@ -787,12 +798,14 @@ func _draw_tank(water: Rect2) -> void:
 		var t := i / float(bands - 1)
 		var y := water.position.y + water.size.y * (i / float(bands))
 		draw_rect(Rect2(Vector2(water.position.x, y), Vector2(water.size.x, water.size.y / bands + 1.0)), WATER_TOP.lerp(WATER_BOTTOM, t))
-	# 顶部光纹：横向缓移，画两份做无缝循环
+	# 顶部光纹：横向缓移，画两份做无缝循环并裁切到水面矩形内（避免在 ShareCard 外溢边框）
 	var drift := fmod(time * 0.08, 1.0)
 	for i in range(3):
 		var cx := fmod(drift * water.size.x + i * water.size.x / 3.0, water.size.x)
-		TankArt.px(self, water.position.x + cx, water.position.y + 4.0, 26, 5, SHEEN)
-		TankArt.px(self, water.position.x + cx - water.size.x, water.position.y + 4.0, 26, 5, SHEEN)
+		for sx in [water.position.x + cx, water.position.x + cx - water.size.x]:
+			var sheen := Rect2(sx, water.position.y + 4.0, 26.0, 5.0).intersection(water)
+			if sheen.size.x > 0.0 and sheen.size.y > 0.0:
+				TankArt.px(self, sheen.position.x, sheen.position.y, sheen.size.x, sheen.size.y, SHEEN)
 	draw_rect(Rect2(water.position, Vector2(6, water.size.y)), TANK_BG)
 	draw_rect(Rect2(Vector2(water.end.x - 6, water.position.y), Vector2(6, water.size.y)), TANK_BG)
 	# 缸底沙：后半略暗，给「前后」一点纵深

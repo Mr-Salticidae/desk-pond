@@ -38,6 +38,7 @@ var rested := false
 var anim_timer: Timer
 var _shade := Color(0, 0, 0, 0)   # 本帧的夜色遮罩，_draw 里取自 DayCycle
 var _status_ink := STATUS_INK
+var _in_break := false
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -57,6 +58,14 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		_layout_labels()
+	elif what == NOTIFICATION_VISIBILITY_CHANGED and anim_timer:
+		if is_visible_in_tree():
+			anim_timer.start()
+		else:
+			anim_timer.stop()
+
+func _can_cast() -> bool:
+	return not fishing_active and not _in_break
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
@@ -65,7 +74,7 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
 		_update_pond_hover(mouse_event.position)
-		if mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed and mouse_over_pond:
+		if mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed and mouse_over_pond and _can_cast():
 			reward_flash = 0.35
 			cast_requested.emit()
 			accept_event()
@@ -76,6 +85,10 @@ func set_fishing_active(active: bool) -> void:
 
 func set_activity_state(timer_state: String) -> void:
 	fishing_active = timer_state == "focusing"
+	_in_break = timer_state == "break"
+	if not _can_cast():
+		mouse_default_cursor_shape = Control.CURSOR_ARROW
+		tooltip_text = ""
 	if timer_state == "focusing":
 		rested = false
 	if status_label:
@@ -162,6 +175,8 @@ func _lit(c: Color) -> Color:
 
 # 星星和月亮：画在天空里，随后被夜色遮罩压暗一点，像隔着一层夜气
 func _draw_night_sky(w: float, h: float, night: float) -> void:
+	if w <= 1.0 or h <= 1.0:
+		return
 	var phase := water_frame / LOOP * TAU
 	for i in range(16):
 		var sx := fmod(i * 97.0 + 23.0, w)
@@ -266,6 +281,8 @@ func _draw_tree(w: float, h: float) -> void:
 	_pixel_rect(crown_pos + Vector2(crown * 0.42, crown * 0.35), Vector2(crown * 0.70, crown * 0.46), Color(0.20, 0.47, 0.28))
 
 func _draw_grass(w: float, h: float) -> void:
+	if w <= 1.0 or h <= 1.0:
+		return
 	for i in range(18):
 		var x := fmod(i * 43.0 + 19.0, w)
 		var y := h * 0.77 + (i % 4) * 8
@@ -274,12 +291,13 @@ func _draw_grass(w: float, h: float) -> void:
 
 func _update_pond_hover(local_position: Vector2) -> void:
 	var is_over := _get_pond_click_rect().has_point(local_position)
+	var clickable := is_over and _can_cast()
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if clickable else Control.CURSOR_ARROW
+	tooltip_text = "点击池塘甩杆" if clickable else ""
 	if is_over == mouse_over_pond:
 		return
 	mouse_over_pond = is_over
-	cast_hovered = is_over
-	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if is_over else Control.CURSOR_ARROW
-	tooltip_text = "点击池塘甩杆" if is_over else ""
+	cast_hovered = clickable
 	queue_redraw()
 
 func _get_pond_rect() -> Rect2:

@@ -198,17 +198,22 @@ static func style_chrome(target: Control, danger_hover: bool = false, compact: b
 	var pad := Vector4i(6, 6, 6, 6) if compact else Vector4i(10, 6, 10, 6)
 	var hover_fill := Color(0.776, 0.380, 0.318, 0.20) if danger_hover else Color(0.878, 0.902, 0.855, 0.12)
 	var hover_border := Color(0.776, 0.380, 0.318, 0.55) if danger_hover else LINE_CHROME
+	var hover_box := _flat(hover_fill, hover_border, 1, 5, pad)
+	var pressed_box := _flat(Color(0.878, 0.902, 0.855, 0.18), LINE_CHROME, 1, 5, pad)
 	_button_set(
 		target,
 		_flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 5, pad),
-		_flat(hover_fill, hover_border, 1, 5, pad),
-		_flat(Color(0.878, 0.902, 0.855, 0.18), LINE_CHROME, 1, 5, pad),
+		hover_box,
+		pressed_box,
 		_flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 5, pad)
 	)
+	target.add_theme_stylebox_override("hover_pressed", pressed_box)
 	var on := Color(0.878, 0.502, 0.443) if danger_hover else INK_ON_CHROME
 	target.add_theme_color_override("font_color", INK_ON_CHROME)
 	target.add_theme_color_override("font_hover_color", on)
 	target.add_theme_color_override("font_pressed_color", on)
+	target.add_theme_color_override("font_hover_pressed_color", on)
+	target.add_theme_color_override("font_disabled_color", Color(INK_ON_CHROME, 0.45))
 
 # ---- 输入框 ----
 
@@ -386,8 +391,12 @@ static func make_theme() -> Theme:
 	t.set_color("font_color", "CheckBox", INK)
 	t.set_color("font_hover_color", "CheckBox", INK)
 	t.set_color("font_pressed_color", "CheckBox", INK)
-	t.set_color("font_color", "CheckButton", INK_ON_CHROME)
-	t.set_color("font_hover_color", "CheckButton", INK_ON_CHROME)
-	t.set_color("font_pressed_color", "CheckButton", INK_ON_CHROME)
+	t.set_color("font_hover_pressed_color", "CheckBox", INK)
+	t.set_color("font_disabled_color", "CheckBox", INK_FAINT)
+	t.set_color("font_color", "CheckButton", INK)
+	t.set_color("font_hover_color", "CheckButton", INK)
+	t.set_color("font_pressed_color", "CheckButton", INK)
+	t.set_color("font_hover_pressed_color", "CheckButton", INK)
+	t.set_color("font_disabled_color", "CheckButton", INK_FAINT)
 
 	return t
