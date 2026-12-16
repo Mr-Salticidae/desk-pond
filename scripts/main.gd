@@ -28,6 +28,11 @@ var collection_list: VBoxContainer
 var catalog_tab_bar: SegmentedControl
 var catalog_section := "fish"
 var help_window: Window
+var audio_window: Window
+var _audio_mute_toggle: CheckButton
+var _audio_status_label: Label
+var _audio_track_buttons: Dictionary = {}
+var _audio_sliders: Dictionary = {}
 var help_button: Button
 var update_dot: Panel
 var update_banner: PanelContainer
@@ -107,6 +112,7 @@ var _pending_rewards: Array = []   # 小窗里钓到的鱼，展开时补弹完�
 # 手机版（Web / 安卓 APK）：竖屏布局，去掉桌面窗口专属功能。
 # 桌面端调试手机布局：godot --path . -- --web-layout [--web-size=390x844] [--safe-area=44,0,34,0]
 var is_web := OS.has_feature("web") or OS.has_feature("android") or OS.get_cmdline_user_args().has("--web-layout")
+var is_steam := OS.has_feature("steam")
 const WEB_DESIGN_SIZE := Vector2i(400, 720)
 # 可见宽度达到这个值（平板横屏 / 桌面浏览器）时，控制台改回左右并排
 const WEB_WIDE_LAYOUT := 600.0
@@ -401,14 +407,13 @@ func _build_ui() -> void:
 	help_button.add_child(update_dot)
 
 	mute_button = Button.new()
-	mute_button.toggle_mode = true
 	mute_button.focus_mode = Control.FOCUS_NONE
-	mute_button.tooltip_text = "开关声音"
+	mute_button.tooltip_text = "声音与背景音乐（右键一键静音）"
 	UITheme.style_chrome(mute_button, false, true)
 	var start_muted := bool(save_data["settings"].get("muted", false))
-	mute_button.set_pressed_no_signal(start_muted)
 	_update_mute_icon(start_muted)
-	mute_button.toggled.connect(_on_mute_toggled)
+	mute_button.pressed.connect(_open_audio_window)
+	mute_button.gui_input.connect(_on_mute_button_input)
 	top_bar.add_child(mute_button)
 
 	# 小窗 / 置顶 / 最小化 / 关闭都是桌面窗口概念，Web 里没有意义
@@ -581,7 +586,9 @@ func _setup_modules() -> void:
 	pomodoro_panel.setup(save_data.get("settings", {}))
 	task_panel.setup(save_data.get("tasks", []), int(save_data.get("tasks_completed", 0)), save_manager)
 
-	Audio.init_muted(bool(save_data["settings"].get("muted", false)))
+	Audio.init_audio(save_data["settings"])
+	if not Audio.bgm_changed.is_connected(_on_audio_bgm_changed):
+		Audio.bgm_changed.connect(_on_audio_bgm_changed)
 	DayCycle.set_mode(String(save_data["settings"].get("day_cycle", "auto")))
 	_schedule_update_check()
 
@@ -845,11 +852,203 @@ func _on_cast_requested() -> void:
 	if pomodoro_panel:
 		pomodoro_panel.start_focus()
 
+func _on_mute_button_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			_on_mute_toggled(not Audio.muted)
+			mute_button.accept_event()
+
 func _on_mute_toggled(muted: bool) -> void:
 	_update_mute_icon(muted)
 	save_data["settings"]["muted"] = muted
 	Audio.set_muted(muted)
+	_refresh_audio_window()
 	_save_now()
+
+func _on_audio_bgm_changed(_mode_id: String, _playing_id: String) -> void:
+	_refresh_audio_window()
+
+func _open_audio_window() -> void:
+	if audio_window == null:
+		_build_audio_window()
+	if audio_window.visible:
+		audio_window.hide()
+		return
+	_refresh_audio_window()
+	audio_window.popup_centered()
+
+func _build_audio_window() -> void:
+	if audio_window != null:
+		return
+	var card := UICard.new()
+	card.configure("声音与背景音乐", Vector2i(360, 440))
+	add_child(card)
+	audio_window = card
+
+	_audio_mute_toggle = _make_setting_toggle("全部静音（右键喇叭也可一键切换）")
+	_audio_mute_toggle.toggled.connect(func(on: bool): _on_mute_toggled(on))
+	card.body.add_child(_audio_mute_toggle)
+
+	card.body.add_child(HSeparator.new())
+
+	var bgm_header := HBoxContainer.new()
+	bgm_header.add_theme_constant_override("separation", 8)
+	card.body.add_child(bgm_header)
+
+	var bgm_title := Label.new()
+	bgm_title.text = "背景纯音乐"
+	bgm_title.add_theme_font_size_override("font_size", 14)
+	bgm_title.add_theme_color_override("font_color", UITheme.INK)
+	bgm_header.add_child(bgm_title)
+
+	_audio_status_label = Label.new()
+	_audio_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_audio_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_audio_status_label.add_theme_font_size_override("font_size", 12)
+	_audio_status_label.add_theme_color_override("font_color", UITheme.INK_SOFT)
+	bgm_header.add_child(_audio_status_label)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	card.body.add_child(scroll)
+
+	var track_list := VBoxContainer.new()
+	track_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(track_list)
+
+	_audio_track_buttons.clear()
+	_add_audio_track_button(track_list, "off", "关闭（仅环境水声）", "")
+	_add_audio_track_button(track_list, "shuffle", "随机轮播", "播完自动切下一首")
+	for t in Audio.BGM_TRACKS:
+		_add_audio_track_button(track_list, String(t["id"]), String(t["name"]), String(t["desc"]))
+
+	card.body.add_child(HSeparator.new())
+
+	var vol_title := Label.new()
+	vol_title.text = "独立音量"
+	vol_title.add_theme_font_size_override("font_size", 14)
+	vol_title.add_theme_color_override("font_color", UITheme.INK)
+	card.body.add_child(vol_title)
+
+	_audio_sliders.clear()
+	_add_volume_row(card.body, "bgm_volume", "音乐", func(v: float):
+		save_data["settings"]["bgm_volume"] = v
+		Audio.set_bgm_volume(v)
+	)
+	_add_volume_row(card.body, "ambient_volume", "水声", func(v: float):
+		save_data["settings"]["ambient_volume"] = v
+		Audio.set_ambient_volume(v)
+	)
+	_add_volume_row(card.body, "sfx_volume", "音效", func(v: float):
+		save_data["settings"]["sfx_volume"] = v
+		Audio.set_sfx_volume(v)
+	)
+
+func _add_audio_track_button(parent: VBoxContainer, id: String, title_text: String, desc_text: String) -> void:
+	var btn := Button.new()
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size = Vector2(0, 32)
+	btn.pressed.connect(func():
+		save_data["settings"]["bgm_id"] = id
+		Audio.set_bgm(id)
+		_refresh_audio_window()
+		_save_now()
+	)
+	parent.add_child(btn)
+	_audio_track_buttons[id] = {"button": btn, "title": title_text, "desc": desc_text}
+
+func _add_volume_row(parent: VBoxContainer, key: String, label_text: String, on_change: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+
+	var lbl := Label.new()
+	lbl.text = label_text
+	lbl.custom_minimum_size = Vector2(36, 0)
+	lbl.add_theme_color_override("font_color", UITheme.INK_SOFT)
+	row.add_child(lbl)
+
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 100.0
+	slider.step = 1.0
+	slider.focus_mode = Control.FOCUS_NONE
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(slider)
+
+	var pct := Label.new()
+	pct.custom_minimum_size = Vector2(38, 0)
+	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	pct.add_theme_color_override("font_color", UITheme.INK_SOFT)
+	row.add_child(pct)
+
+	slider.value_changed.connect(func(val: float):
+		pct.text = "%d%%" % int(round(val))
+		on_change.call(val / 100.0)
+	)
+	slider.drag_ended.connect(func(_changed: bool): _save_now())
+	_audio_sliders[key] = {"slider": slider, "pct": pct}
+
+func _refresh_audio_window() -> void:
+	if audio_window == null:
+		return
+	if _audio_mute_toggle:
+		_audio_mute_toggle.set_pressed_no_signal(Audio.muted)
+
+	var any_bgm := Audio.has_any_bgm()
+	if _audio_status_label:
+		if Audio.muted:
+			_audio_status_label.text = "已静音"
+		elif not any_bgm:
+			_audio_status_label.text = "待放入纯音乐文件"
+		elif Audio.bgm_id == "off":
+			_audio_status_label.text = "仅环境水声"
+		elif Audio.get_playing_bgm_id() != "":
+			_audio_status_label.text = "播放中 · %s" % Audio.get_track_name(Audio.get_playing_bgm_id())
+		else:
+			_audio_status_label.text = "音量已调至 0%"
+
+	for id in _audio_track_buttons.keys():
+		var info: Dictionary = _audio_track_buttons[id]
+		var btn: Button = info["button"]
+		var title_text: String = info["title"]
+		var desc_text: String = info["desc"]
+		var ready := true
+		if id == "shuffle":
+			ready = any_bgm
+		elif id != "off":
+			ready = Audio.is_track_ready(id)
+		btn.disabled = not ready
+		var selected: bool = (Audio.bgm_id == String(id))
+		var suffix := "" if ready else "（待导入）"
+		if desc_text != "" and ready:
+			btn.text = "%s  ·  %s" % [title_text, desc_text]
+		else:
+			btn.text = title_text + suffix
+		if selected and ready:
+			UITheme.style_primary(btn)
+		else:
+			UITheme.style_ghost(btn)
+
+	var vols := {
+		"bgm_volume": Audio.bgm_volume,
+		"ambient_volume": Audio.ambient_volume,
+		"sfx_volume": Audio.sfx_volume,
+	}
+	for key in vols.keys():
+		if _audio_sliders.has(key):
+			var entry: Dictionary = _audio_sliders[key]
+			var s: HSlider = entry["slider"]
+			var p: Label = entry["pct"]
+			var v := roundf(float(vols[key]) * 100.0)
+			s.set_value_no_signal(v)
+			p.text = "%d%%" % int(v)
 
 func _update_mute_icon(muted: bool) -> void:
 	if mute_button:
@@ -1267,7 +1466,7 @@ func _build_settings_section(list: VBoxContainer) -> void:
 	)
 	list.add_child(day_toggle)
 
-	if not is_web:
+	if not is_web and not is_steam:
 		var update_toggle := _make_setting_toggle("启动时检查新版本（只读取一个版本号文件，不上传任何数据）")
 		update_toggle.set_pressed_no_signal(bool(save_data["settings"].get("update_check", true)))
 		update_toggle.toggled.connect(func(on: bool):
@@ -1291,7 +1490,7 @@ func _make_setting_toggle(text: String) -> CheckButton:
 
 # 每天最多查一次，启动后 10 秒再查，不拖慢启动；查不到（离线 / 超时 / 文件不在）就静默，下次启动再试
 func _schedule_update_check() -> void:
-	if is_web:
+	if is_web or is_steam:
 		return
 	_refresh_update_badge()
 	if not bool(save_data["settings"].get("update_check", true)):
@@ -1341,7 +1540,8 @@ func _on_update_response(result: int, code: int, _headers: PackedStringArray, bo
 # 小点和提示条只在「确实有更新的版本、且没关掉检查」时出现；装了新版以后自动消失
 func _refresh_update_badge() -> void:
 	var latest: Dictionary = save_data["update"].get("latest", {})
-	var has_update := not is_web and bool(save_data["settings"].get("update_check", true)) 		and UpdateCheck.is_newer(String(latest.get("version", "")), UpdateCheck.current_version())
+	var has_update := not is_web and not is_steam and bool(save_data["settings"].get("update_check", true)) \
+		and UpdateCheck.is_newer(String(latest.get("version", "")), UpdateCheck.current_version())
 	if update_dot:
 		update_dot.visible = has_update
 	if help_button:

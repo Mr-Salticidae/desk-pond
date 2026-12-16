@@ -61,6 +61,10 @@ func get_default_save() -> Dictionary:
 			"focus_minutes": 25,
 			"break_minutes": 5,
 			"muted": false,
+			"bgm_id": "afternoon_pond",
+			"bgm_volume": 0.7,
+			"ambient_volume": 0.7,
+			"sfx_volume": 0.85,
 			"count_up": false,
 			# 桌面窗口大小 [宽, 高]，空 = 默认 640×520
 			"window_size": [],
