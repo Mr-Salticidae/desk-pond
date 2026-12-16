@@ -806,8 +806,6 @@ func _draw_tank(water: Rect2) -> void:
 			var sheen := Rect2(sx, water.position.y + 4.0, 26.0, 5.0).intersection(water)
 			if sheen.size.x > 0.0 and sheen.size.y > 0.0:
 				TankArt.px(self, sheen.position.x, sheen.position.y, sheen.size.x, sheen.size.y, SHEEN)
-	draw_rect(Rect2(water.position, Vector2(6, water.size.y)), TANK_BG)
-	draw_rect(Rect2(Vector2(water.end.x - 6, water.position.y), Vector2(6, water.size.y)), TANK_BG)
 	# 缸底沙：后半略暗，给「前后」一点纵深
 	var sh := _sand_h(water)
 	var sy := _sand_top(water)
