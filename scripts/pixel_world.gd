@@ -13,6 +13,9 @@ const RIPPLE_COLOR := Color(0.82, 0.94, 0.93, 0.70)
 const FISH_SHADOW := Color(0.10, 0.34, 0.43, 0.40)
 const HOVER_TINT := Color(1.0, 0.96, 0.62, 0.16)
 const STATUS_INK := Color(0.15, 0.20, 0.24)
+const FIREFLY_COLOR := Color(0.98, 0.94, 0.56)
+const RAIN_STREAK := Color(0.84, 0.92, 0.96, 0.42)
+const RAIN_VEIL := Color(0.24, 0.34, 0.40, 0.14)
 const MOON_ROWS := [
 	"...####.",
 	".####...",
@@ -35,6 +38,12 @@ var growth_points := 0
 var water_frame := 0.0
 var reward_flash := 0.0
 var rested := false
+var weather := "clear"            # "clear" / "rain"
+var bite_hint := false            # 倒计时临近结束的咬钩前兆
+var catch_anim_t := 0.0           # 鱼跃出水庆祝动画剩余时间
+var catch_anim_dur := 1.45
+var catch_fish_color := Color(0.92, 0.58, 0.26)
+var catch_rarity := "common"
 var anim_timer: Timer
 var _shade := Color(0, 0, 0, 0)   # 本帧的夜色遮罩，_draw 里取自 DayCycle
 var _status_ink := STATUS_INK
@@ -168,8 +177,27 @@ func update_tree_visual(stage: int, forest_count: int = 0) -> void:
 	self.growth_points = forest_count
 	queue_redraw()
 
+func set_weather(w: String) -> void:
+	weather = "rain" if w == "rain" else "clear"
+	queue_redraw()
+
+func set_bite_hint(on: bool) -> void:
+	if bite_hint == on:
+		return
+	bite_hint = on
+	queue_redraw()
+
 func play_focus_feedback() -> void:
 	reward_flash = 1.0
+	queue_redraw()
+
+# 钓获瞬间：浮漂猛沉 + 水花迸发 + 鱼儿按真实颜色跃出水面（稀有鱼带金色星屑）
+func play_catch_celebration(fish_color: Color, rarity := "common") -> void:
+	bite_hint = false
+	reward_flash = 1.0
+	catch_fish_color = fish_color
+	catch_rarity = rarity
+	catch_anim_t = catch_anim_dur
 	queue_redraw()
 
 func _build_ui() -> void:
@@ -190,6 +218,8 @@ func _on_anim_tick() -> void:
 	water_frame = fmod(water_frame + 1.0, LOOP)
 	if reward_flash > 0.0:
 		reward_flash = max(reward_flash - 0.1, 0.0)
+	if catch_anim_t > 0.0:
+		catch_anim_t = maxf(catch_anim_t - anim_timer.wait_time, 0.0)
 	if screen_egg_left > 0.0:
 		screen_egg_left = maxf(screen_egg_left - anim_timer.wait_time, 0.0)
 		if screen_egg_left <= 0.0:
@@ -228,6 +258,12 @@ func _draw() -> void:
 	if night > 0.05 or screen_egg_left > 0.0:
 		_draw_monitor_screen(w, h, night)
 	_draw_fisher(w, h)
+	if catch_anim_t > 0.0:
+		_draw_catch_celebration(w, h)
+	if night > 0.05:
+		_draw_fireflies(w, h, night)
+	if weather == "rain":
+		_draw_rain(w, h)
 
 # 画在夜色遮罩之后的东西，颜色自己叠上同一层遮罩，看起来和被遮罩压过一样
 # （只把颜色往遮罩色拉、保留自身透明度：半透明的鱼线照样半透明）
@@ -443,6 +479,18 @@ func _draw_pond(w: float, h: float) -> void:
 		_pixel_rect(water_c + Vector2(-15, -3), Vector2(30, 6), flash_color)
 		_pixel_rect(water_c + Vector2(-3, -13), Vector2(6, 26), flash_color)
 
+	# 细雨水面涟漪：随机 6 处轻柔小圆环在池塘表面错峰扩散
+	if weather == "rain":
+		for i in range(6):
+			var rp := fmod(water_frame / 18.0 + i * 0.17, 1.0)
+			var rx_n := sin(i * 19.3 + floor(water_frame / 18.0 + i * 0.17) * 7.1) * 0.62
+			var ry_n := cos(i * 27.7 + floor(water_frame / 18.0 + i * 0.17) * 5.3) * 0.56
+			var rpos := water_c + Vector2(rx_n * wrx, ry_n * wry)
+			var rw := 3.0 + rp * 11.0
+			var ra := (1.0 - rp) * 0.55
+			_pixel_rect(Vector2(rpos.x - rw, rpos.y), Vector2(rw * 2.0, 1.5), Color(0.86, 0.95, 0.98, ra))
+			_pixel_rect(Vector2(rpos.x - rw * 0.6, rpos.y - 2.0), Vector2(rw * 1.2, 1.0), Color(0.86, 0.95, 0.98, ra * 0.7))
+
 func _draw_lily_pad(pos: Vector2, radius: float, with_flower: bool) -> void:
 	var pad_dark := Color(0.18, 0.48, 0.27)
 	var pad_top := Color(0.30, 0.66, 0.36)
@@ -475,7 +523,11 @@ func _draw_reeds(base: Vector2, phase: float, lean: float) -> void:
 func _get_bobber_pos(w: float, h: float) -> Vector2:
 	var pond := _get_pond_rect()
 	var c := pond.get_center()
-	return Vector2(c.x - pond.size.x * 0.14, c.y - pond.size.y * 0.06 + sin(water_frame / LOOP * TAU * 4.0) * 2.5)
+	var bob := sin(water_frame / LOOP * TAU * 4.0) * 2.5
+	if bite_hint and fishing_active:
+		# 咬钩前兆：轻点水面抖动 + 微微下沉
+		bob = 2.0 + sin(water_frame * 2.6) * 3.8
+	return Vector2(c.x - pond.size.x * 0.14, c.y - pond.size.y * 0.06 + bob)
 
 func _draw_desk(w: float, h: float) -> void:
 	var base := Vector2(w * 0.12, h * 0.60)
@@ -741,3 +793,76 @@ func _get_pond_click_rect() -> Rect2:
 
 func _pixel_rect(pos: Vector2, rect_size: Vector2, color: Color) -> void:
 	draw_rect(Rect2(pos.round(), rect_size.round()), color)
+
+# 夜晚萤火虫：池畔草地与小树周边飘起 7 颗呼吸闪烁的暖黄微光
+func _draw_fireflies(w: float, h: float, night: float) -> void:
+	if w <= 1.0 or h <= 1.0:
+		return
+	var t := water_frame * 0.12
+	var anchors := [
+		Vector2(0.10, 0.72), Vector2(0.28, 0.86), Vector2(0.56, 0.90),
+		Vector2(0.76, 0.64), Vector2(0.84, 0.50), Vector2(0.90, 0.76), Vector2(0.68, 0.56),
+	]
+	for i in range(anchors.size()):
+		var base := Vector2(w * anchors[i].x, h * anchors[i].y)
+		var sp := 0.75 + float(i % 3) * 0.25
+		var p := base + Vector2(sin(t * sp + i * 1.9) * 12.0, cos(t * sp * 1.2 + i * 2.3) * 7.0)
+		var blink := clampf(0.45 + 0.60 * sin(t * (1.4 + sp) + i * 1.5), 0.0, 1.0)
+		var glow := FIREFLY_COLOR
+		glow.a = night * blink * 0.24
+		_pixel_rect(p - Vector2(2, 2), Vector2(6, 6), glow)
+		var core := FIREFLY_COLOR
+		core.a = night * blink
+		_pixel_rect(p, Vector2(2, 2), core)
+
+# 细雨天气：柔和阴雨雾感 + 斜向细雨丝（克制半透明，不挡信息）
+func _draw_rain(w: float, h: float) -> void:
+	if w <= 1.0 or h <= 1.0:
+		return
+	draw_rect(Rect2(Vector2.ZERO, Vector2(w, h)), RAIN_VEIL)
+	var count := clampi(int(w / 18.0), 18, 52)
+	var t := water_frame * 0.12
+	for i in range(count):
+		var seed_x := fmod(i * 61.7 + 13.0, w + 40.0) - 20.0
+		var speed := 155.0 + float(i % 4) * 32.0
+		var y := fmod(t * speed + i * 47.3, h + 24.0) - 12.0
+		var x := seed_x - y * 0.14
+		var len_y := 8.0 + float(i % 3) * 3.0
+		draw_line(Vector2(x, y), Vector2(x - 1.5, y + len_y), RAIN_STREAK, 1.0)
+
+# 钓获瞬间微动效：像素水花迸发 + 钓获鱼儿抛物线跃出水面 + 稀有鱼金色星屑
+func _draw_catch_celebration(w: float, h: float) -> void:
+	var p := clampf(1.0 - catch_anim_t / catch_anim_dur, 0.0, 1.0)
+	var origin := _get_bobber_pos(w, h)
+	# 1. 水花粒子（前 0.55 阶段向外飞溅后落回）
+	if p < 0.60:
+		var sp := p / 0.60
+		var splash_a := (1.0 - sp) * 0.88
+		for i in range(8):
+			var ang := -PI * 0.12 - (PI * 0.76) * (float(i) / 7.0)
+			var dist := (14.0 + float(i % 3) * 8.0) * sp
+			var px := origin.x + cos(ang) * dist
+			var py := origin.y + sin(ang) * dist + sp * sp * 14.0
+			_pixel_rect(Vector2(px, py), Vector2(2.5, 2.5), Color(0.88, 0.97, 1.0, splash_a))
+	# 2. 像素小鱼沿抛物线跃出水面
+	var jump_p := clampf(p / 0.88, 0.0, 1.0)
+	var arc_y := -sin(jump_p * PI) * 44.0
+	var arc_x := (jump_p - 0.5) * 28.0
+	var fpos := origin + Vector2(arc_x, arc_y)
+	var fa := 1.0 if p < 0.78 else clampf((1.0 - p) / 0.22, 0.0, 1.0)
+	var fcol := Color(catch_fish_color.r, catch_fish_color.g, catch_fish_color.b, fa)
+	var fin_col := fcol.darkened(0.18)
+	_pixel_rect(fpos + Vector2(-5, -3), Vector2(10, 6), fcol)
+	_pixel_rect(fpos + Vector2(-9, -2), Vector2(4, 4), fin_col)
+	_pixel_rect(fpos + Vector2(3, -1), Vector2(2, 2), Color(0.10, 0.14, 0.18, fa))
+	# 3. 少见 / 稀有 / 传说鱼附带金色闪耀星屑
+	if catch_rarity != "common":
+		var stars := 6 if catch_rarity == "legendary" else 4
+		for i in range(stars):
+			var sp_t := fmod(p * 1.4 + float(i) * 0.23, 1.0)
+			var sa := sin(sp_t * PI) * fa
+			var ox := cos(float(i) * 1.7 + p * 3.0) * (12.0 + float(i) * 3.0)
+			var oy := sin(float(i) * 2.1 + p * 2.5) * 10.0 - 6.0
+			var sc := Color(1.0, 0.90, 0.42, sa)
+			_pixel_rect(fpos + Vector2(ox - 1, oy), Vector2(3, 1), sc)
+			_pixel_rect(fpos + Vector2(ox, oy - 1), Vector2(1, 3), sc)

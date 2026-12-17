@@ -32,6 +32,8 @@ var audio_window: Window
 var _audio_mute_toggle: CheckButton
 var _audio_status_label: Label
 var _audio_track_buttons: Dictionary = {}
+var _audio_weather_buttons: Dictionary = {}
+var _audio_ambient_buttons: Dictionary = {}
 var _audio_sliders: Dictionary = {}
 var help_button: Button
 var update_dot: Panel
@@ -590,6 +592,7 @@ func _setup_modules() -> void:
 	if not Audio.bgm_changed.is_connected(_on_audio_bgm_changed):
 		Audio.bgm_changed.connect(_on_audio_bgm_changed)
 	DayCycle.set_mode(String(save_data["settings"].get("day_cycle", "auto")))
+	_apply_weather(String(save_data["settings"].get("weather", "clear")))
 	_schedule_update_check()
 
 	pomodoro_panel.focus_completed.connect(_on_focus_completed)
@@ -603,7 +606,12 @@ func _setup_modules() -> void:
 	task_panel.task_added.connect(func(_task: Dictionary): _save_now())
 	task_panel.task_deleted.connect(func(_task_id: String): _save_now())
 	tree_manager.growth_changed.connect(_on_tree_growth_changed)
-	pomodoro_panel.timer_tick.connect(func(_s: int): _update_timer_chip())
+	pomodoro_panel.timer_tick.connect(func(sec: int):
+		_update_timer_chip()
+		if pixel_world:
+			var biting := pomodoro_panel.state == "focusing" and not pomodoro_panel.count_up and sec > 0 and sec <= 3
+			pixel_world.set_bite_hint(biting)
+	)
 	aquarium_view.layout_changed.connect(_on_tank_layout_changed)
 	aquarium_view.pearl_tapped.connect(_on_pearl_tapped)
 	aquarium_view.shop_requested.connect(_open_shop)
@@ -676,7 +684,8 @@ func _on_focus_completed() -> void:
 	eco.accrue_pearls(_today(), int(tackle.eco_bonuses().get("pearl_cap", 0)) if tackle else 0)
 	_sync_tackle_visuals()
 
-	pixel_world.play_focus_feedback()
+	var fcol := Color.from_string(String(fish.get("color", "#ea9642")), Color(0.92, 0.58, 0.26))
+	pixel_world.play_catch_celebration(fcol, String(fish.get("rarity", "common")))
 	var first_catch := int(save_data["total_focus_sessions"]) == 1
 	if in_mini:
 		# 小窗里不弹完整奖励窗：冒一个 3 秒的气泡，展开时再补弹
@@ -882,13 +891,61 @@ func _build_audio_window() -> void:
 	if audio_window != null:
 		return
 	var card := UICard.new()
-	card.configure("声音与背景音乐", Vector2i(360, 440))
+	card.configure("声音与氛围", Vector2i(380, 520))
 	add_child(card)
 	audio_window = card
 
 	_audio_mute_toggle = _make_setting_toggle("全部静音（右键喇叭也可一键切换）")
 	_audio_mute_toggle.toggled.connect(func(on: bool): _on_mute_toggled(on))
 	card.body.add_child(_audio_mute_toggle)
+
+	card.body.add_child(HSeparator.new())
+
+	# 天气氛围（晴朗 / 细雨）
+	var weather_row := HBoxContainer.new()
+	weather_row.add_theme_constant_override("separation", 6)
+	card.body.add_child(weather_row)
+	var weather_lbl := Label.new()
+	weather_lbl.text = "天气"
+	weather_lbl.custom_minimum_size = Vector2(44, 0)
+	weather_lbl.add_theme_color_override("font_color", UITheme.INK)
+	weather_row.add_child(weather_lbl)
+	_audio_weather_buttons.clear()
+	for pair in [["clear", "晴朗"], ["rain", "细雨"]]:
+		var wid: String = pair[0]
+		var wbtn := Button.new()
+		wbtn.text = String(pair[1])
+		wbtn.focus_mode = Control.FOCUS_NONE
+		wbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		wbtn.pressed.connect(func(): _set_weather(wid))
+		weather_row.add_child(wbtn)
+		_audio_weather_buttons[wid] = wbtn
+
+	# 环境白噪音（真实自然录音，无刺耳冒泡声）
+	var amb_row := HBoxContainer.new()
+	amb_row.add_theme_constant_override("separation", 4)
+	card.body.add_child(amb_row)
+	var amb_lbl := Label.new()
+	amb_lbl.text = "环境"
+	amb_lbl.custom_minimum_size = Vector2(44, 0)
+	amb_lbl.add_theme_color_override("font_color", UITheme.INK)
+	amb_row.add_child(amb_lbl)
+	_audio_ambient_buttons.clear()
+	var amb_opts := [["off", "关闭"], ["water", "流水"], ["rain", "细雨"], ["night", "虫鸣"]]
+	for pair in amb_opts:
+		var aid: String = pair[0]
+		var abtn := Button.new()
+		abtn.text = String(pair[1])
+		abtn.focus_mode = Control.FOCUS_NONE
+		abtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		abtn.pressed.connect(func():
+			save_data["settings"]["ambient_id"] = aid
+			Audio.set_ambient(aid)
+			_refresh_audio_window()
+			_save_now()
+		)
+		amb_row.add_child(abtn)
+		_audio_ambient_buttons[aid] = abtn
 
 	card.body.add_child(HSeparator.new())
 
@@ -938,7 +995,7 @@ func _build_audio_window() -> void:
 		save_data["settings"]["bgm_volume"] = v
 		Audio.set_bgm_volume(v)
 	)
-	_add_volume_row(card.body, "ambient_volume", "水声", func(v: float):
+	_add_volume_row(card.body, "ambient_volume", "环境", func(v: float):
 		save_data["settings"]["ambient_volume"] = v
 		Audio.set_ambient_volume(v)
 	)
@@ -995,11 +1052,46 @@ func _add_volume_row(parent: VBoxContainer, key: String, label_text: String, on_
 	slider.drag_ended.connect(func(_changed: bool): _save_now())
 	_audio_sliders[key] = {"slider": slider, "pct": pct}
 
+func _apply_weather(w: String) -> void:
+	var mode := "rain" if w == "rain" else "clear"
+	if pixel_world:
+		pixel_world.set_weather(mode)
+	if forest_view:
+		forest_view.set_weather(mode)
+
+func _set_weather(w: String) -> void:
+	var mode := "rain" if w == "rain" else "clear"
+	save_data["settings"]["weather"] = mode
+	_apply_weather(mode)
+	# 切到细雨时若环境音未关闭，贴心自动切到窗外细雨；切回晴朗时恢复流水（之后仍可自由混搭）
+	if Audio.ambient_id != "off":
+		var next_amb := "rain" if mode == "rain" else ("water" if Audio.ambient_id == "rain" else Audio.ambient_id)
+		if next_amb != Audio.ambient_id:
+			save_data["settings"]["ambient_id"] = next_amb
+			Audio.set_ambient(next_amb)
+	_refresh_audio_window()
+	_save_now()
+
 func _refresh_audio_window() -> void:
 	if audio_window == null:
 		return
 	if _audio_mute_toggle:
 		_audio_mute_toggle.set_pressed_no_signal(Audio.muted)
+
+	var cur_weather := String(save_data["settings"].get("weather", "clear"))
+	for wid in _audio_weather_buttons.keys():
+		var wb: Button = _audio_weather_buttons[wid]
+		if String(wid) == cur_weather:
+			UITheme.style_primary(wb)
+		else:
+			UITheme.style_ghost(wb)
+
+	for aid in _audio_ambient_buttons.keys():
+		var ab: Button = _audio_ambient_buttons[aid]
+		if String(aid) == Audio.ambient_id:
+			UITheme.style_primary(ab)
+		else:
+			UITheme.style_ghost(ab)
 
 	var any_bgm := Audio.has_any_bgm()
 	if _audio_status_label:

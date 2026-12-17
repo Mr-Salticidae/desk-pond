@@ -29,6 +29,7 @@ var count_label: Label
 var hint_label: Label
 var firefly_timer: Timer
 var firefly_t := 0.0
+var weather := "clear"
 
 var species_list: Array = []
 var mature := 0
@@ -71,10 +72,15 @@ func _on_day_changed() -> void:
 	_sync_firefly_timer()
 	queue_redraw()
 
+func set_weather(w: String) -> void:
+	weather = "rain" if w == "rain" else "clear"
+	_sync_firefly_timer()
+	queue_redraw()
+
 func _sync_firefly_timer() -> void:
 	if firefly_timer == null or not firefly_timer.is_inside_tree():
 		return
-	var want := DayCycle.night > 0.05 and is_visible_in_tree()
+	var want := (DayCycle.night > 0.05 or weather == "rain") and is_visible_in_tree()
 	if want and firefly_timer.is_stopped():
 		firefly_timer.start()
 	elif not want and not firefly_timer.is_stopped():
@@ -137,6 +143,21 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), DayCycle.overlay)
 	if DayCycle.night > 0.05:
 		_draw_fireflies(w, h, DayCycle.night)
+	if weather == "rain":
+		_draw_rain(w, h)
+
+func _draw_rain(w: float, h: float) -> void:
+	if w <= 1.0 or h <= 1.0:
+		return
+	draw_rect(Rect2(Vector2.ZERO, Vector2(w, h)), Color(0.24, 0.34, 0.40, 0.14))
+	var count := clampi(int(w / 18.0), 18, 52)
+	for i in range(count):
+		var seed_x := fmod(i * 61.7 + 13.0, w + 40.0) - 20.0
+		var speed := 155.0 + float(i % 4) * 32.0
+		var y := fmod(firefly_t * speed + i * 47.3, h + 24.0) - 12.0
+		var x := seed_x - y * 0.14
+		var len_y := 8.0 + float(i % 3) * 3.0
+		draw_line(Vector2(x, y), Vector2(x - 1.5, y + len_y), Color(0.84, 0.92, 0.96, 0.42), 1.0)
 
 # 萤火虫：林子越大越多（至少 6 只、最多 24 只），各自绕一个点慢慢飘、明灭
 func _draw_fireflies(w: float, h: float, night: float) -> void:

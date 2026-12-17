@@ -62,6 +62,8 @@ func get_default_save() -> Dictionary:
 			"break_minutes": 5,
 			"muted": false,
 			"bgm_id": "afternoon_pond",
+			"ambient_id": "water",
+			"weather": "clear",
 			"bgm_volume": 0.7,
 			"ambient_volume": 0.7,
 			"sfx_volume": 0.85,

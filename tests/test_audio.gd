@@ -25,6 +25,8 @@ func _test_save_defaults() -> void:
 	var def := sm.get_default_save()
 	var st: Dictionary = def["settings"]
 	_check(String(st.get("bgm_id", "")) == "afternoon_pond", "默认 bgm_id 为 afternoon_pond")
+	_check(String(st.get("ambient_id", "")) == "water", "默认 ambient_id 为 water")
+	_check(String(st.get("weather", "")) == "clear", "默认 weather 为 clear")
 	_check(is_equal_approx(float(st.get("bgm_volume", -1.0)), 0.7), "默认音乐音量 0.7")
 	_check(is_equal_approx(float(st.get("ambient_volume", -1.0)), 0.7), "默认水声音量 0.7")
 	_check(is_equal_approx(float(st.get("sfx_volume", -1.0)), 0.85), "默认音效音量 0.85")
@@ -46,6 +48,15 @@ func _test_audio_manager() -> void:
 	_check(audio != null, "Audio autoload 存在")
 	_check(audio.BGM_TRACKS.size() == 6, "预设 6 首纯音乐槽位")
 	_check(audio.ready_track_ids().size() == 6, "6 首纯音乐 OGG 均已就绪可播")
+	_check(audio.AMBIENT_TRACKS.size() == 3, "预设 3 轨真实自然环境音")
+	for at in audio.AMBIENT_TRACKS:
+		_check(ResourceLoader.exists(String(at["path"])), "环境音文件就绪：%s" % String(at["id"]))
+	audio.set_ambient("rain")
+	_check(audio.ambient_id == "rain", "可切换到窗外细雨环境音")
+	audio.set_ambient("night")
+	_check(audio.ambient_id == "night", "可切换到夏夜虫鸣环境音")
+	audio.set_ambient("water")
+	_check(audio.ambient_id == "water", "可切回池畔流水环境音")
 	_check(audio.get_track_name("off") == "关闭（仅水声）", "off 名称正确")
 	_check(audio.get_track_name("shuffle") == "随机轮播", "shuffle 名称正确")
 	_check(audio.get_track_name("afternoon_pond") == "午后鱼塘", "曲目名称映射正确")
@@ -93,7 +104,19 @@ func _test_audio_ui() -> void:
 	await process_frame
 	_check(main.audio_window != null and main.audio_window.visible, "点喇叭打开声音与背景音乐卡片")
 	_check(main._audio_track_buttons.size() == 8, "列表包含 off + shuffle + 6 首曲目")
-	_check(main._audio_sliders.size() == 3, "包含 音乐 / 水声 / 音效 3 条滑块")
+	_check(main._audio_weather_buttons.size() == 2, "包含 晴朗 / 细雨 天气切换")
+	_check(main._audio_ambient_buttons.size() == 4, "包含 4 档环境音切换")
+	_check(main._audio_sliders.size() == 3, "包含 音乐 / 环境 / 音效 3 条滑块")
+
+	# 切换细雨天气应同步视觉并自动联动细雨环境音
+	main._set_weather("rain")
+	await process_frame
+	_check(main.pixel_world.weather == "rain" and main.forest_view.weather == "rain", "细雨天气同步到池塘和森林")
+	_check(root.get_node("Audio").ambient_id == "rain", "切到细雨自动联动窗外细雨环境音")
+	main.pixel_world.set_bite_hint(true)
+	_check(main.pixel_world.bite_hint == true, "咬钩前兆开关生效")
+	main.pixel_world.play_catch_celebration(Color(0.95, 0.72, 0.28), "rare")
+	_check(main.pixel_world.catch_anim_t > 0.0 and not main.pixel_world.bite_hint, "鱼跃出水动效启动并清除咬钩状态")
 
 	# 切换静音开关同步 Audio 与存档
 	main._audio_mute_toggle.button_pressed = true

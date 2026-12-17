@@ -5,12 +5,18 @@ extends Node
 
 signal bgm_changed(mode_id: String, playing_id: String)
 
-const A_AMBIENT := preload("res://assets/audio/ambient_water.wav")
 const A_CHIME := preload("res://assets/audio/chime.wav")
 const A_CAST := preload("res://assets/audio/cast.wav")
 const A_CATCH := preload("res://assets/audio/catch.wav")
 const A_TASK := preload("res://assets/audio/task_done.wav")
 const A_BREAK_END := preload("res://assets/audio/break_end.wav")
+
+# 可选环境白噪音清单（真实自然录音无缝循环，来源见 AMBIENT_CREDITS.txt）
+const AMBIENT_TRACKS := [
+	{"id": "water", "name": "池畔流水", "path": "res://assets/audio/ambient_water.ogg"},
+	{"id": "rain", "name": "窗外细雨", "path": "res://assets/audio/ambient_rain.ogg"},
+	{"id": "night", "name": "夏夜虫鸣", "path": "res://assets/audio/ambient_night.ogg"},
+]
 
 # 可选纯音乐 BGM 清单（音频放入 assets/audio/bgm/*.ogg 后自动点亮，缺失时静默降级不报错）
 const BGM_TRACKS := [
@@ -35,12 +41,16 @@ const AUTO_CROSSFADE_SEC := 2.6
 
 var muted := false
 var bgm_id := "afternoon_pond"   # "off" / "shuffle" / BGM_TRACKS 中的 id
+var ambient_id := "water"        # "off" / "water" / "rain" / "night"
 var bgm_volume := 0.7            # 0.0..1.0
 var ambient_volume := 0.7        # 0.0..1.0
 var sfx_volume := 0.85           # 0.0..1.0
 var _playing_bgm_id := ""        # 实际正在播的曲目 id（轮播模式下区分具体哪首）
+var _playing_ambient_id := ""
 
 var _ambient: AudioStreamPlayer
+var _ambient_tween: Tween
+var _ambient_cache: Dictionary = {}
 var _bgm_players: Array[AudioStreamPlayer] = []
 var _bgm_tweens: Array = [null, null]
 var _bgm_active := 0
@@ -52,13 +62,7 @@ var _pool_idx := 0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_ambient = AudioStreamPlayer.new()
-	if A_AMBIENT is AudioStreamWAV:
-		var amb: AudioStreamWAV = A_AMBIENT
-		amb.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		amb.loop_begin = 0
-		amb.loop_end = int(amb.get_length() * amb.mix_rate)
-	_ambient.stream = A_AMBIENT
-	_ambient.volume_db = _vol_to_db(ambient_volume, AMBIENT_BASE_DB)
+	_ambient.volume_db = SILENT_DB
 	add_child(_ambient)
 
 	# 双通道 BGM 播放器，用于在两曲交界与手动切歌时平滑交叉淡化（渐弱 + 渐强）
@@ -84,11 +88,14 @@ func _ready() -> void:
 func init_audio(settings: Dictionary) -> void:
 	muted = bool(settings.get("muted", false))
 	bgm_id = String(settings.get("bgm_id", "afternoon_pond"))
+	ambient_id = String(settings.get("ambient_id", "water"))
+	if ambient_id != "off" and _find_ambient(ambient_id).is_empty():
+		ambient_id = "water"
 	bgm_volume = clampf(float(settings.get("bgm_volume", 0.7)), 0.0, 1.0)
 	ambient_volume = clampf(float(settings.get("ambient_volume", 0.7)), 0.0, 1.0)
 	sfx_volume = clampf(float(settings.get("sfx_volume", 0.85)), 0.0, 1.0)
 	_apply_sfx_volume()
-	_refresh_ambient()
+	_refresh_ambient(true)
 	_refresh_bgm(true)
 
 # 兼容旧调用签名
@@ -116,9 +123,15 @@ func set_bgm_volume(vol: float) -> void:
 	bgm_volume = clampf(vol, 0.0, 1.0)
 	_refresh_bgm(false)
 
+func set_ambient(id: String) -> void:
+	if id != "off" and _find_ambient(id).is_empty():
+		id = "off"
+	ambient_id = id
+	_refresh_ambient(true)
+
 func set_ambient_volume(vol: float) -> void:
 	ambient_volume = clampf(vol, 0.0, 1.0)
-	_refresh_ambient()
+	_refresh_ambient(false)
 
 func set_sfx_volume(vol: float) -> void:
 	sfx_volume = clampf(vol, 0.0, 1.0)
@@ -360,14 +373,87 @@ func _apply_sfx_volume() -> void:
 	for p in _pool:
 		p.volume_db = db
 
-func _refresh_ambient() -> void:
+func _find_ambient(id: String) -> Dictionary:
+	for t in AMBIENT_TRACKS:
+		if String(t["id"]) == id:
+			return t
+	return {}
+
+func _load_ambient_stream(id: String) -> AudioStream:
+	if _ambient_cache.has(id):
+		return _ambient_cache[id]
+	var t := _find_ambient(id)
+	if t.is_empty():
+		return null
+	var p := String(t["path"])
+	if not ResourceLoader.exists(p):
+		return null
+	var stream := load(p) as AudioStream
+	if stream != null:
+		if stream is AudioStreamOggVorbis:
+			(stream as AudioStreamOggVorbis).loop = true
+		elif stream is AudioStreamMP3:
+			(stream as AudioStreamMP3).loop = true
+		_ambient_cache[id] = stream
+	return stream
+
+func _kill_ambient_tween() -> void:
+	if _ambient_tween != null and _ambient_tween.is_valid():
+		_ambient_tween.kill()
+	_ambient_tween = null
+
+func _refresh_ambient(fade := false) -> void:
 	if _ambient == null:
 		return
-	if muted or ambient_volume <= 0.005:
+	var want_play := not muted and ambient_volume > 0.005 and ambient_id != "off"
+	var target_db := _vol_to_db(ambient_volume, AMBIENT_BASE_DB)
+	if not want_play:
+		_playing_ambient_id = ""
+		_kill_ambient_tween()
+		if fade and _ambient.playing:
+			_ambient_tween = create_tween()
+			_ambient_tween.tween_property(_ambient, "volume_db", SILENT_DB, 0.45)
+			_ambient_tween.tween_callback(func():
+				if _playing_ambient_id == "" and _ambient != null:
+					_ambient.stop()
+			)
+		else:
+			_ambient.stop()
+		return
+
+	if _playing_ambient_id == ambient_id and _ambient.playing:
+		_kill_ambient_tween()
+		_ambient.volume_db = target_db
+		return
+
+	var stream := _load_ambient_stream(ambient_id)
+	if stream == null:
+		_playing_ambient_id = ""
 		_ambient.stop()
+		return
+
+	_playing_ambient_id = ambient_id
+	_kill_ambient_tween()
+	if fade and _ambient.playing:
+		_ambient_tween = create_tween()
+		_ambient_tween.tween_property(_ambient, "volume_db", SILENT_DB, 0.35)
+		_ambient_tween.tween_callback(func():
+			if _ambient == null or _playing_ambient_id != ambient_id:
+				return
+			_ambient.stream = stream
+			_ambient.volume_db = SILENT_DB
+			_ambient.play()
+		)
+		_ambient_tween.tween_property(_ambient, "volume_db", target_db, 0.55)
 	else:
-		_ambient.volume_db = _vol_to_db(ambient_volume, AMBIENT_BASE_DB)
-		if not _ambient.playing:
+		_ambient.stream = stream
+		if fade:
+			_ambient.volume_db = SILENT_DB
+			_ambient.play()
+			_ambient_tween = create_tween()
+			_ambient_tween.tween_property(_ambient, "volume_db", target_db, 0.55)
+		else:
+			_ambient.volume_db = target_db
 			_ambient.play()
 
 func _play(stream: AudioStream, pitch_min := 1.0, pitch_max := 1.0) -> void:

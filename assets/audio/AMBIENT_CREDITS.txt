@@ -1,0 +1,7 @@
+Ambient nature loops (ambient_water.ogg, ambient_rain.ogg, ambient_night.ogg)
+are adapted (trimmed into seamless 30s loops & loudness normalized) from:
+- Moodist (https://github.com/remvze/moodist, MIT License)
+  - nature/river.mp3
+  - rain/light-rain.mp3
+  - animals/crickets.mp3
+  Original third-party audio assets in Moodist are licensed under CC0 / Pixabay Content License.
