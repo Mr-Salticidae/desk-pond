@@ -29,6 +29,7 @@ func get_default_save() -> Dictionary:
 		"total_tasks_completed": 0,
 		"active_days": 1,
 		"first_caught": {},
+		"achievements": {},
 		# 生态缸（贝壳 / 摆件 / 访客……），结构见 EcoTank.default_state
 		"eco": EcoTank.default_state(),
 		"tackle": TackleManager.default_state(),
@@ -78,6 +79,8 @@ func get_default_save() -> Dictionary:
 			},
 			# 昼夜："auto" 跟随本地时间 / "day" 一直白天
 			"day_cycle": "auto",
+			# 界面语言："zh" / "en" / "ja"
+			"lang": "zh",
 			# 桌面版启动时检查新版本
 			"update_check": true
 		}

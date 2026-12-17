@@ -35,6 +35,9 @@ var _audio_track_buttons: Dictionary = {}
 var _audio_weather_buttons: Dictionary = {}
 var _audio_ambient_buttons: Dictionary = {}
 var _audio_sliders: Dictionary = {}
+var _lang_buttons: Dictionary = {}
+var _tray_icon: StatusIndicator
+var _tray_menu: PopupMenu
 var help_button: Button
 var update_dot: Panel
 var update_banner: PanelContainer
@@ -238,7 +241,11 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_dragging_window = false
 		_resizing = 0
+		if not is_web:
+			Engine.max_fps = 15
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_APPLICATION_RESUMED:
+		if not is_web:
+			Engine.max_fps = 30
 		_check_day_rollover()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_handle_android_back()
@@ -591,8 +598,15 @@ func _setup_modules() -> void:
 	Audio.init_audio(save_data["settings"])
 	if not Audio.bgm_changed.is_connected(_on_audio_bgm_changed):
 		Audio.bgm_changed.connect(_on_audio_bgm_changed)
+	L10n.set_lang(String(save_data["settings"].get("lang", "zh")))
+	if not L10n.changed.is_connected(_on_lang_changed):
+		L10n.changed.connect(_on_lang_changed)
+	SteamBridge.bind(save_data)
+	_eval_achievements(false, false)
 	DayCycle.set_mode(String(save_data["settings"].get("day_cycle", "auto")))
 	_apply_weather(String(save_data["settings"].get("weather", "clear")))
+	_setup_system_tray()
+	_apply_l10n()
 	_schedule_update_check()
 
 	pomodoro_panel.focus_completed.connect(_on_focus_completed)
@@ -686,6 +700,8 @@ func _on_focus_completed() -> void:
 
 	var fcol := Color.from_string(String(fish.get("color", "#ea9642")), Color(0.92, 0.58, 0.26))
 	pixel_world.play_catch_celebration(fcol, String(fish.get("rarity", "common")))
+	for ach in _eval_achievements(is_night, String(save_data["settings"].get("weather", "clear")) == "rain"):
+		extras.append("解锁成就「%s」" % SteamBridge.title_of(ach, L10n.lang))
 	var first_catch := int(save_data["total_focus_sessions"]) == 1
 	if in_mini:
 		# 小窗里不弹完整奖励窗：冒一个 3 秒的气泡，展开时再补弹
@@ -1558,6 +1574,31 @@ func _build_settings_section(list: VBoxContainer) -> void:
 	)
 	list.add_child(day_toggle)
 
+	# 界面语言（简体中文 / English / 日本語）
+	var lang_row := HBoxContainer.new()
+	lang_row.add_theme_constant_override("separation", 6)
+	list.add_child(lang_row)
+	var lang_lbl := Label.new()
+	lang_lbl.text = L10n.t("语言")
+	lang_lbl.custom_minimum_size = Vector2(48, 0)
+	lang_lbl.add_theme_color_override("font_color", UITheme.INK_SOFT)
+	lang_row.add_child(lang_lbl)
+	_lang_buttons.clear()
+	for entry in L10n.LANGS:
+		var code: String = entry["id"]
+		var lb := Button.new()
+		lb.text = String(entry["name"])
+		lb.focus_mode = Control.FOCUS_NONE
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lb.pressed.connect(func():
+			save_data["settings"]["lang"] = code
+			L10n.set_lang(code)
+			_save_now()
+		)
+		lang_row.add_child(lb)
+		_lang_buttons[code] = lb
+	_refresh_lang_buttons()
+
 	if not is_web and not is_steam:
 		var update_toggle := _make_setting_toggle("启动时检查新版本（只读取一个版本号文件，不上传任何数据）")
 		update_toggle.set_pressed_no_signal(bool(save_data["settings"].get("update_check", true)))
@@ -1740,6 +1781,24 @@ func _render_ledger() -> void:
 		_goto_aquarium("edit")
 	)
 	ledger_body.add_child(go)
+
+	# —— 成就进度（同步 Steam 成就体系）——
+	ledger_body.add_child(HSeparator.new())
+	var ach_title := Label.new()
+	ach_title.text = "%s  %d / %d" % [L10n.t("成就"), SteamBridge.unlocked_count(), SteamBridge.total_count()]
+	ach_title.add_theme_font_size_override("font_size", 15)
+	ach_title.add_theme_color_override("font_color", UITheme.INK)
+	ledger_body.add_child(ach_title)
+	for ach in SteamBridge.ACHIEVEMENTS:
+		var aid := String(ach["id"])
+		var got := SteamBridge.is_unlocked(aid)
+		var row := Label.new()
+		var mark := "★" if got else "☆"
+		row.text = "%s  %s — %s" % [mark, SteamBridge.title_of(ach, L10n.lang), SteamBridge.desc_of(ach, L10n.lang)]
+		row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_theme_font_size_override("font_size", 12)
+		row.add_theme_color_override("font_color", UITheme.INK if got else UITheme.INK_FAINT)
+		ledger_body.add_child(row)
 
 # 档案里的「最近 14 天」与本周合计（每日记录从 v0.7 开始，之前的日子留白）
 func _render_daily_section() -> void:
@@ -2494,3 +2553,114 @@ func _close_visit(build: bool, allow_intro := true) -> void:
 	elif allow_intro and _intro_pending:
 		_intro_pending = false
 		_maybe_show_intro()
+
+# ================= 系统托盘 / 成就 / 多语言 =================
+
+func _setup_system_tray() -> void:
+	if is_web or DisplayServer.get_name() == "headless":
+		return
+	if _tray_icon != null:
+		return
+	_tray_menu = PopupMenu.new()
+	_tray_menu.id_pressed.connect(_on_tray_menu_id)
+	add_child(_tray_menu)
+	_tray_icon = StatusIndicator.new()
+	_tray_icon.icon = load("res://assets/icon.png")
+	_tray_icon.tooltip = "工位池塘 · Desk Pond"
+	_tray_icon.menu = _tray_menu.get_path()
+	_tray_icon.pressed.connect(_on_tray_pressed)
+	add_child(_tray_icon)
+	_refresh_tray_menu()
+
+func _refresh_tray_menu() -> void:
+	if _tray_menu == null:
+		return
+	_tray_menu.clear()
+	_tray_menu.add_item(L10n.t("显示 / 隐藏窗口"), 0)
+	var focusing := pomodoro_panel != null and pomodoro_panel.state == "focusing"
+	_tray_menu.add_item(L10n.t("暂停专注") if focusing else L10n.t("开始专注甩杆"), 1)
+	_tray_menu.add_item(L10n.t("切换角落小窗"), 2)
+	_tray_menu.add_item(L10n.t("静音 / 取消静音"), 3)
+	_tray_menu.add_separator()
+	_tray_menu.add_item(L10n.t("退出工位池塘"), 4)
+
+func _on_tray_pressed(mouse_button: int, _pos: Vector2i) -> void:
+	if mouse_button == MOUSE_BUTTON_LEFT:
+		_toggle_window_visibility()
+
+func _toggle_window_visibility() -> void:
+	var win := get_window()
+	if win.mode == Window.MODE_MINIMIZED or not win.visible:
+		win.visible = true
+		win.mode = Window.MODE_WINDOWED
+		win.grab_focus()
+		Engine.max_fps = 30
+	else:
+		win.mode = Window.MODE_MINIMIZED
+		Engine.max_fps = 15
+
+func _on_tray_menu_id(id: int) -> void:
+	match id:
+		0:
+			_toggle_window_visibility()
+		1:
+			if pomodoro_panel:
+				if pomodoro_panel.state == "focusing":
+					pomodoro_panel.pause_timer()
+				else:
+					pomodoro_panel.start_focus()
+			_refresh_tray_menu()
+		2:
+			if in_mini:
+				_exit_mini()
+			else:
+				_enter_mini()
+		3:
+			_on_mute_toggled(not Audio.muted)
+		4:
+			_on_close_pressed()
+
+func _eval_achievements(just_night: bool, just_rain: bool) -> Array:
+	var ctx := {
+		"today": _today(),
+		"mature_trees": tree_manager.mature_count() if tree_manager else 0,
+		"just_focused_night": just_night,
+		"just_focused_rain": just_rain,
+	}
+	return SteamBridge.evaluate(save_data, ctx)
+
+func _on_lang_changed(_lang: String) -> void:
+	_refresh_lang_buttons()
+	_apply_l10n()
+
+func _refresh_lang_buttons() -> void:
+	for code in _lang_buttons.keys():
+		var b: Button = _lang_buttons[code]
+		if String(code) == L10n.lang:
+			UITheme.style_primary(b)
+		else:
+			UITheme.style_ghost(b)
+
+func _apply_l10n() -> void:
+	if room_tabs.has("pond"):
+		(room_tabs["pond"] as Button).text = L10n.t("池塘")
+	if room_tabs.has("forest"):
+		(room_tabs["forest"] as Button).text = L10n.t("森林")
+	if room_tabs.has("aquarium"):
+		(room_tabs["aquarium"] as Button).text = L10n.t("水族馆")
+	if ledger_button:
+		ledger_button.text = L10n.t("档案")
+	if full_view_button:
+		full_view_button.text = L10n.t("还原") if full_view else L10n.t("全屏")
+	if forest_view and forest_view.title_label:
+		forest_view.title_label.text = L10n.t("你的森林")
+	if aquarium_view and aquarium_view.title_label and not aquarium_view.read_only:
+		aquarium_view.title_label.text = L10n.t("你的水族馆")
+	if audio_window and audio_window is UICard:
+		(audio_window as UICard).set_card_title(L10n.t("声音与氛围"))
+	if ledger_window and ledger_window is UICard:
+		(ledger_window as UICard).set_card_title(L10n.t("成长档案"))
+		if ledger_window.visible:
+			_render_ledger()
+	_refresh_tray_menu()
+	_refresh_audio_window()

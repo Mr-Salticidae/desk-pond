@@ -19,11 +19,16 @@ config/version="0.8.0"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.6")
 config/icon="res://assets/icon.png"
+run/low_processor_mode=true
+run/low_processor_mode_sleep_usec=16000
+run/max_fps=30
 
 [autoload]
 
 Audio="*res://scripts/audio_manager.gd"
 DayCycle="*res://scripts/day_cycle.gd"
+L10n="*res://scripts/l10n.gd"
+SteamBridge="*res://scripts/steam_bridge.gd"
 WebInput="*res://scripts/web_text_input.gd"
 WebShell="*res://scripts/web_shell.gd"
 
